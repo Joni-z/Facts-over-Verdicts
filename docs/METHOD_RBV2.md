@@ -23,7 +23,7 @@ In the 42-pair fixed-bank development replay, trap-exposed runs solved 7/8 again
 
 ## Using the module
 
-`rbv2.py` is the version used in our runs. Its pieces can be used on their own:
+`rbv2.py` contains the method as run (revision 4a). After the runs, only the request wrapper `extract()` was adapted so that it also works without our episode harness. The prompt, reply parsing, evidence check, masking, bank and display logic are unchanged. Its pieces can be used on their own:
 
 | Function | Role |
 |---|---|
