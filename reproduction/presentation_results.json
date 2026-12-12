@@ -4,8 +4,11 @@
     "date": "2026-12-10",
     "sha256": "0b6d210fbc730eaf94898d0a6e3d785c94a2e3839064dd030820ff85065b70f5",
     "slides": [
+      2,
       3,
+      4,
       5,
+      6,
       7
     ]
   },
@@ -24,7 +27,12 @@
       "diff": -3.8,
       "p": 0.48,
       "steps_NM": 10.9,
-      "steps_RB": 12.9
+      "steps_RB": 12.9,
+      "tasks": 106,
+      "solved": {
+        "NM": 68,
+        "RB": 64
+      }
     },
     "Shopping": {
       "NM": 52.9,
@@ -32,7 +40,12 @@
       "diff": -2.7,
       "p": 0.41,
       "steps_NM": 9.8,
-      "steps_RB": 10.5
+      "steps_RB": 10.5,
+      "tasks": 187,
+      "solved": {
+        "NM": 99,
+        "RB": 94
+      }
     }
   },
   "comparison": [
@@ -79,6 +92,117 @@
   ],
   "notes": {
     "reproduction": "NM and RB are success rates in percent. diff is RB minus NM in percentage points. p is the paired exact McNemar p-value. steps values are means per episode.",
-    "comparison": "Final presentation aggregates. Some counts are recovered from rounded bar labels, sample sizes, and reported count and point differences. Each task counts equally overall. Per-task outcomes for these aggregates are not included."
+    "comparison": "Site cells are aggregate counts. During preparation of the final presentation, Shopping RB-V2 (58% of 162) and all GitLab counts (46%, 44%, 46%, 47% of 85) were uniquely recovered from whole-percent labels. Column sums give the reported overall totals. Every task has equal weight. The release contains no joint per-task outcomes for this comparison.",
+    "tasktype_rbv": "Net is RB-V minus no memory in tasks. Wins and losses are tasks solved by just one of these methods. Real success notes are percentages of notes. The Reddit breakdown uses 106 tasks, Shopping 162.",
+    "shopping_judge_fix": "The final speaker notes give solved counts but no denominator for the judge-only check."
+  },
+  "baseline": "Public ReasoningBank release at ed80611, with the final observation omitted from the memory judge input.",
+  "published_baseline": {
+    "Reddit": {
+      "tasks": 106,
+      "NM": 55.7,
+      "RB": 67.0,
+      "diff": 11.3,
+      "steps_NM": 6.7,
+      "steps_RB": 5.6
+    },
+    "Shopping": {
+      "tasks": 187,
+      "NM": 39.0,
+      "RB": 49.7,
+      "diff": 10.7,
+      "steps_NM": 8.2,
+      "steps_RB": 6.1
+    }
+  },
+  "reddit_judge": {
+    "episodes": 106,
+    "agreement_pct_before": 33,
+    "agreement_pct_after": 86,
+    "true_successes": 64,
+    "stored_as_failures": 61
+  },
+  "shopping_judge_fix": {
+    "solved_with_final_page": 40,
+    "solved_without_memory": 42
+  },
+  "case609_steps": {
+    "source_task": 609,
+    "later_retrievals": 12,
+    "tasks": [
+      630,
+      631,
+      634,
+      645,
+      648,
+      727,
+      728
+    ],
+    "NM": [
+      6,
+      6,
+      7,
+      5,
+      9,
+      5,
+      9
+    ],
+    "RB": [
+      17,
+      23,
+      30,
+      19,
+      30,
+      20,
+      8
+    ]
+  },
+  "tasktype_rbv": [
+    {
+      "row": "Reddit, change the page",
+      "n": 95,
+      "real_success_notes": 84,
+      "net": 7,
+      "wins": 12,
+      "losses": 5
+    },
+    {
+      "row": "Shopping, answer a question",
+      "n": 79,
+      "real_success_notes": 72,
+      "net": 2,
+      "wins": 4,
+      "losses": 2
+    },
+    {
+      "row": "Shopping, change the page",
+      "n": 41,
+      "real_success_notes": 47,
+      "net": -1,
+      "wins": 1,
+      "losses": 2
+    },
+    {
+      "row": "Shopping, navigate",
+      "n": 42,
+      "real_success_notes": 33,
+      "net": -3,
+      "wins": 2,
+      "losses": 5
+    }
+  ],
+  "reddit_answer_tasks": {
+    "n": 11,
+    "net": -2
+  },
+  "example_595": {
+    "source_task": 595,
+    "targets": [
+      596,
+      597,
+      598
+    ],
+    "RBV2": "3/3",
+    "NM": "0/3"
   }
 }

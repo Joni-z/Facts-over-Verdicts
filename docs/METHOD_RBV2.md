@@ -17,10 +17,6 @@ A page key uses the URL path with numeric and opaque segments masked. A path pos
 
 At each step the agent looks up prior facts for the current page. Traps rank first, followed by requirements and controls. Confirmation count and task-word overlap break ties. The top two can appear, each on at most its first two matching steps per episode. On a miss the actor receives the byte-identical NM prompt. Selection at read time is deterministic. The memory model is called at write time, with one extraction request per normal episode and possible retries.
 
-## Why routes disappeared
-
-In the 42-pair fixed-bank development replay, trap-exposed runs solved 7/8 against 4/8 empty. Runs displaying a route solved 5/12 against 8/12 empty. Correct directions could lead an agent to select a different target. After the harm gate failed, revision 4 removed route facts and revision 4a narrowed the overlap veto. The developers did not repeat the gate on the revised method. The later Q2 component comparisons use 12 eligible targets.
-
 ## Using the module
 
 `rbv2.py` contains the method as run (revision 4a). After the runs, only the request wrapper `extract()` was adapted so that it also works without our episode harness. The prompt, reply parsing, evidence check, masking, bank and display logic are unchanged. Its pieces can be used on their own:

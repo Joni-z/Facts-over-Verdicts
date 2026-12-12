@@ -20,8 +20,8 @@ The baseline runs the public ReasoningBank code at upstream commit `ed80611` wit
 | Component | Setting |
 |---|---|
 | Benchmark | WebArena through BrowserGym 0.14.1, self-hosted site containers |
-| Initial task lists | [`task_sets.json`](task_sets.json) lists 106 Reddit tasks (21 intent templates), 187 Shopping tasks (48 templates) and 88 GitLab tasks from whole templates (22 templates) |
-| LLM roles | `deepseek-flash`, thinking disabled, as actor, judge, extractor and fuzzy-match grader |
+| Task sets | [Baseline input IDs](task_sets.json) cover 106 Reddit and 187 Shopping tasks. The separate four-method cohorts are given below. |
+| LLM roles | The `deepseek-flash` API alias with thinking disabled serves the actor, judge, extractor, RB-V selector and fuzzy-match grader. DeepSeek documented the V4.1-Flash-1017 mapping. The alias alone does not identify an immutable build per request. [Provider release](https://api-docs.deepseek.com/news/news261017/) |
 | Temperatures | Actor 0.7, judge 0, extractor 1.0, fuzzy-match grader 0 (the public code's values) |
 | Retrieval | `gemini-embedding-001`, 3072 dimensions, cosine similarity, top-1 earlier task |
 | Episode | At most 30 steps; one run per method; ascending task ID; empty bank at the start of each run |
@@ -40,8 +40,8 @@ The baseline runs the public ReasoningBank code at upstream commit `ed80611` wit
 
 BrowserGym, the WebArena Docker sites and the task config files are set up as in the upstream instructions, kept in [`docs/UPSTREAM_README.md`](../docs/UPSTREAM_README.md).
 
-## Presentation results and available artifacts
+## Results and available artifacts
 
-[`presentation_results.json`](presentation_results.json) contains the final presentation's baseline comparison and four-method aggregates. Its final comparison uses 105 Reddit, 162 Shopping and 85 GitLab tasks. The report's provenance appendix describes where the earlier run summary differs.
+[The results file](presentation_results.json) identifies the source presentation by SHA-256. The baseline reproduction uses 106 Reddit and 187 Shopping tasks. The four-method comparison uses 105 Reddit, 162 Shopping and 85 GitLab tasks. Each task contributes equally to the combined score.
 
-The public release includes method modules, prompts, baseline patches, initial task lists and presentation aggregates. The host-specific episode harness, cached run inputs, exact final comparison task lists, trajectories and per-task outputs are unavailable in the release.
+The Shopping RB-V2 count and the four GitLab counts were reconstructed when the presentation was prepared. For each of these cells, exactly one integer count at the stated denominator rounds to the displayed whole-percent rate. All site counts sum to the reported method totals. The release provides the baseline input IDs, prompts, patches and aggregate results. Final task IDs, joint outcomes, per-method run dates and the four-arm ordering on GitLab are unavailable. Only the two-site baseline reproduction carries paired test results.

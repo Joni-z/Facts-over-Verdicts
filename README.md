@@ -1,6 +1,6 @@
 # Facts over Verdicts: Rethinking Experience Memory for LLM Agents
 
-When ReasoningBank misjudges whether an attempt succeeded, that mistake can stay in memory and affect later tasks. Instead of storing self-judged lessons, we record observations checked against the browser step log. In the WebArena comparison from our final presentation, RB-V2 scored higher than ReasoningBank on three sites without using a self-judge in its memory pipeline.
+When ReasoningBank misjudges whether an attempt succeeded, that mistake can stay in memory and affect later tasks. Instead of storing self-judged lessons, we record observations checked against the browser step log. In our four-method WebArena comparison, RB-V2 solved more tasks on each site than the public ReasoningBank release, whose memory judge omits the final page.
 
 This repository contains the code for Zhizhe Zhang's final project report of the same title (DATS-SHU-200 Data Mining, New York University, Fall 2026).
 
@@ -34,9 +34,9 @@ RB-V saw larger gains on task types where its success notes were more accurate, 
 
 <p align="center"><img src="assets/rbv2_method.png" width="100%" alt="RB-V2"></p>
 
-## Results in the final presentation
+## Four-method comparison
 
-The table below lists tasks solved on the comparison sets from slides 5 and 7 of the December 10, 2026 presentation.
+The table lists tasks solved on the common set for each site. ReasoningBank denotes the public implementation with the final-page omission.
 
 | Site | Tasks | No memory | ReasoningBank | RB-V | RB-V2 |
 |---|---:|---:|---:|---:|---:|
@@ -47,7 +47,7 @@ The table below lists tasks solved on the comparison sets from slides 5 and 7 of
 
 Weighting all 352 tasks equally, RB-V2 scored 6.8 percentage points above ReasoningBank, 2.0 above RB-V, and 2.8 above no memory. These numbers come from one run per method on DeepSeek-Flash. Because the presentation reports aggregate counts, the table does not establish paired statistical significance.
 
-Presentation aggregates and source deck details are recorded in the [results JSON](reproduction/presentation_results.json), and the [task lists](reproduction/task_sets.json) contain the 106 Reddit, 187 Shopping, and 88 GitLab tasks selected before the four-method comparison. This release does not include the final comparison task lists or their per-task outcomes.
+The [results JSON](reproduction/presentation_results.json) gives the site counts, their derivation, the two-site baseline reproduction and the task-type breakdown. The [input IDs](reproduction/task_sets.json) cover the baseline reproduction on Reddit and Shopping. Final four-method task IDs and paired outcomes are unavailable.
 
 ## Running
 
