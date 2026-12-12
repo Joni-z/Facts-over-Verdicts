@@ -23,6 +23,7 @@ import logging
 from typing import Tuple
 import time
 from google import genai
+from utils.deepseek_transport import DeepSeekTransport
 from google.genai.types import HttpOptions, GenerateContentConfig
 from typing import Callable
 from pydantic import PrivateAttr
@@ -90,17 +91,14 @@ class ChatModelArgs:
             raise ValueError("model_url cannot be specified when hf_hosted is True")
 
     def make_chat_model(self):
-        if self.model_name.startswith("deepseek"):
-            return ChatDeepSeek(model_name=self.model_name, max_tokens=self.max_new_tokens,
-                                temperature=self.temperature)
-        elif self.model_name.startswith("openai"):
+        if self.model_name.startswith("openai"):
             _, model_name = self.model_name.split("/")
             return ChatOpenAI(
                 model_name=model_name,
                 temperature=self.temperature,
                 max_tokens=self.max_new_tokens,
             )
-        elif self.model_name.startswith("gemini"):
+        elif self.model_name.startswith("gemini") or self.model_name == "deepseek-flash":
             return ChatGemini(
                 model_name=self.model_name,
                 temperature=self.temperature,
@@ -144,25 +142,6 @@ class ChatModelArgs:
             "4o",
         ]
         return any(pattern in self.model_name for pattern in name_patterns_with_vision)
-
-class ChatDeepSeek(SimpleChatModel):
-    _client: Any = PrivateAttr()
-    _temperature: float = PrivateAttr()
-
-    def __init__(self, model_name: str, max_tokens: int | None = None, temperature: float = 0.7):
-        super().__init__()
-        from utils.deepseek_client import DeepSeekClient
-        self._client = DeepSeekClient(model_name=model_name, role="actor", max_tokens=max_tokens)
-        self._temperature = temperature
-
-    def _call(self, messages: List[BaseMessage], stop=None, run_manager=None, **kwargs: Any) -> str:
-        text, _ = self._client.chat(_convert_messages_to_dict(messages), temperature=self._temperature)
-        return text
-
-    @property
-    def _llm_type(self) -> str:
-        return "deepseek"
-
 
 class ChatClaude(SimpleChatModel):
     """
@@ -380,7 +359,8 @@ class ChatGemini(SimpleChatModel):
             model_url (str, optional): The url of the model to use. If None, then model_name or model_name will be used. Defaults to None.
         """
         logging.info("Loading Gemini")
-        client = genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1"))
+        client = (DeepSeekTransport("actor") if model_name == "deepseek-flash" else
+                  genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1")))
 
         llm_fn = partial(
             client.models.generate_content,

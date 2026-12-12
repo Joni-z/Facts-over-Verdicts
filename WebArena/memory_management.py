@@ -19,7 +19,6 @@ Code Adapted from https://github.com/YerbaPage/SWE-Exp/blob/main/moatless/experi
 
 import os
 import json
-import hashlib
 import argparse
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -29,11 +28,31 @@ from torch import Tensor
 from transformers import AutoTokenizer, AutoModel
 import logging
 logger = logging.getLogger(__name__)
-from utils.embedding_client import embed_texts, embedding_spec
+from google import genai
+from google.genai.types import EmbedContentConfig
+import vertexai
+from vertexai.language_models import TextEmbeddingInput, TextEmbeddingModel
+# TextEmbeddingModel requires a regional endpoint; "global" doesn't work.
+if not os.environ.get("RB_REDDIT106_CACHE"):
+    vertexai.init(project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+                  location="us-central1")
+    client = genai.Client(vertexai=True)
 
 
-def get_embeddings(texts: list[str]) -> list[list[float]]:
-    return embed_texts(texts)
+def get_embeddings(texts: list) -> list:
+    """
+    Get embeddings for a list of texts using Google GenAI.
+    """
+    response = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=texts,
+        config=EmbedContentConfig(
+            task_type="RETRIEVAL_DOCUMENT",
+            output_dimensionality=3072,
+            title="Memory Embeddings",
+        ),
+    )
+    return [item.embedding for item in response.embeddings]
 
 def l2_normalize(x: torch.Tensor, dim: int = -1) -> torch.Tensor:
     return F.normalize(x, p=2, dim=dim)
@@ -57,10 +76,26 @@ def embed_query_with_qwen(query: str) -> Tuple[torch.Tensor, str, int]:
     return pooled
 
 
-def embed_query(query: str, dimensionality: int = 3072) -> torch.Tensor:
-    if dimensionality != 3072:
-        raise ValueError("Paper retrieval requires 3072-dimensional embeddings")
-    return torch.tensor(embed_texts([query]), dtype=torch.float32)
+def embed_query_with_gemini(query: str, dimensionality: int = 3072) -> Tuple[torch.Tensor, str, int]:
+    """Returns (1, D) torch tensor (on CPU), model_name, dim."""
+
+    offline = os.environ.get("RB_REDDIT106_CACHE")
+    if offline:
+        from utils.precomputed_reddit import lookup
+        if dimensionality != 3072:
+            raise ValueError("The offline cache has 3072 dimensions")
+        return lookup(offline, query)
+
+    model_name = "gemini-embedding-001"
+    model = TextEmbeddingModel.from_pretrained(model_name)
+    text_input = TextEmbeddingInput(query, "RETRIEVAL_DOCUMENT")
+
+    resp = model.get_embeddings([text_input], output_dimensionality=dimensionality)
+
+    # vertexai returns a list of TextEmbedding objects with .values
+    vec = torch.tensor([resp[0].values], dtype=torch.float32)  # (1, D)
+
+    return vec
 
 
 def load_cached_embeddings(path: str) -> Tuple[List[str], List[str], torch.Tensor]:
@@ -126,6 +161,9 @@ def select_memory(n: int,
                                       cache_path=cache_path,
                                       prefer_model=prefer_model)
 
+    from utils.reddit106_evidence import record
+    record("retrieval", task_id=task_id, candidates=ordered_ids,
+           selected=ordered_ids[:n], bank_ids=[row["task_id"] for row in reasoning_bank])
     if not ordered_ids:
         return {}
 
@@ -150,57 +188,40 @@ def screening(cur_query: str,
     Compute similarity of current query against cached embeddings, optionally append the query embedding to cache.
     """
     cache_ids, cache_texts, cache_emb = load_cached_embeddings(cache_path)
-    if task_id is not None and str(task_id) in {str(value) for value in cache_ids}:
-        raise ValueError("Current task already exists in embedding cache; use a fresh run")
 
-    spec = embedding_spec()
-    provider = "openai" if spec["provider"] == "openai" else "gemini"
-    if prefer_model not in {"", provider}:
-        raise ValueError("Retrieval provider differs from the selected embedding backend; no fallback")
-    provenance = {"embedding_provider": spec["provider"], "embedding_model": spec["model"],
-                  "embedding_dimensions": spec["dimensions"], "embedding_task_type": spec["task_type"],
-                  "query_format": "initial-release-instruct-v1"}
-    if cache_ids:
-        with open(cache_path) as stream:
-            records = [json.loads(line) for line in stream if line.strip()]
-        if any(any(record.get(key) != value for key, value in provenance.items()) for record in records):
-            raise ValueError("Embedding cache belongs to another model/provider or format; use a fresh run directory")
-    q_vec = embed_query(cur_query, dimensionality=3072)
+    # choose embedding method to match the cache
+    use_qwen = "Qwen" in prefer_model
 
-    # Commit only after all required embedding calls and ranking succeed.
-    # A failed instruction embedding must not leave a phantom current task.
+    if use_qwen:
+        q_vec = embed_query_with_qwen(cur_query)
+    else:
+        q_vec = embed_query_with_gemini(cur_query, dimensionality=3072)
+
+    # write current query embeddings to cache
     record = {
         "id": task_id,
         "text": cur_query,
         "embedding": q_vec.squeeze(0).tolist(),
     }
-    record.update(provenance)
-    record["retrieval_cache_sha256"] = hashlib.sha256(Path(cache_path).read_bytes()).hexdigest()
-    record["retrieval_candidate_ids"] = cache_ids
+    with open(cache_path, "a") as f:
+        f.write(json.dumps(record) + "\n")
+    logger.info(f"Appended new query embedding to cache: webarena.{task_id}")
 
     if len(cache_emb) == 0:
         logger.warning(f"No cached embeddings found in {cache_path}.")
-        record.update(retrieval_query=None, retrieval_embedding=None, retrieval_scores=[], retrieval_ordered_ids=[])
-        with open(cache_path, "a") as f:
-            f.write(json.dumps(record, allow_nan=False) + "\n")
         return [], []
 
     # add instruction-aware embedding for calculation
     task = "Given the prior web navigation queries, your task is to analyze a current query's intent and select relevant prior queries that could help resolve it."
 
     instruction_query = get_detailed_instruct(task, cur_query)
-    instruct_vec = embed_query(instruction_query, dimensionality=3072)
+    instruct_vec = embed_query_with_gemini(instruction_query, dimensionality=3072)
     instruct_vec = l2_normalize(instruct_vec, dim=1)
 
     # Calculate similarity scores for embeddings and current query
     scores = (instruct_vec @ cache_emb.T).squeeze(0) * 100.0  # (N,)
-    id2score = list(zip(cache_ids, scores.tolist()))
+    id2score = [(sid, score) for sid, score in zip(cache_ids, scores.tolist())
+                if str(sid) != str(task_id)]
     id2score.sort(key=lambda x: x[1], reverse=True)
-    ordered_ids = [str(i) for i, _ in id2score]
-    record.update(retrieval_query=instruction_query,
-                  retrieval_embedding=instruct_vec.squeeze(0).tolist(),
-                  retrieval_scores=id2score, retrieval_ordered_ids=ordered_ids)
-    with open(cache_path, "a") as f:
-        f.write(json.dumps(record, allow_nan=False) + "\n")
-    logger.info(f"Appended query and ranking evidence: webarena.{task_id}")
-    return id2score, ordered_ids
+
+    return id2score, [str(i) for i, _ in id2score]

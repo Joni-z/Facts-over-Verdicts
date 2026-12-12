@@ -1,0 +1,74 @@
+diff --git a/WebArena/memory_management.py b/WebArena/memory_management.py
+index cb852c8..33f59ce 100644
+--- a/WebArena/memory_management.py
++++ b/WebArena/memory_management.py
+@@ -33,9 +33,10 @@ from google.genai.types import EmbedContentConfig
+ import vertexai
+ from vertexai.language_models import TextEmbeddingInput, TextEmbeddingModel
+ # TextEmbeddingModel requires a regional endpoint; "global" doesn't work.
+-vertexai.init(project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+-              location="us-central1")
+-client = genai.Client(vertexai=True)
++if not os.environ.get("RB_REDDIT106_CACHE"):
++    vertexai.init(project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
++                  location="us-central1")
++    client = genai.Client(vertexai=True)
+ 
+ 
+ def get_embeddings(texts: list) -> list:
+@@ -78,6 +79,13 @@ def embed_query_with_qwen(query: str) -> Tuple[torch.Tensor, str, int]:
+ def embed_query_with_gemini(query: str, dimensionality: int = 3072) -> Tuple[torch.Tensor, str, int]:
+     """Returns (1, D) torch tensor (on CPU), model_name, dim."""
+ 
++    offline = os.environ.get("RB_REDDIT106_CACHE")
++    if offline:
++        from utils.precomputed_reddit import lookup
++        if dimensionality != 3072:
++            raise ValueError("The offline cache has 3072 dimensions")
++        return lookup(offline, query)
++
+     model_name = "gemini-embedding-001"
+     model = TextEmbeddingModel.from_pretrained(model_name)
+     text_input = TextEmbeddingInput(query, "RETRIEVAL_DOCUMENT")
+diff --git b/WebArena/utils/precomputed_reddit.py b/WebArena/utils/precomputed_reddit.py
+new file mode 100644
+index 0000000..2486cca
+--- /dev/null
++++ b/WebArena/utils/precomputed_reddit.py
+@@ -0,0 +1,36 @@
++"""Read sealed vectors by exact input text. Candidate IDs come from the live bank."""
++import hashlib
++import json
++from functools import lru_cache
++from pathlib import Path
++
++import torch
++
++
++@lru_cache(maxsize=1)
++def load_vectors(directory):
++    root = Path(directory)
++    manifest = json.loads((root / "manifest.json").read_bytes())
++    if (manifest["commit"], manifest["model"], manifest["task_type"], manifest["dimensions"]) != (
++            "ed80611788292ea739f1effd31f16c53823b8a0d", "gemini-embedding-001", "RETRIEVAL_DOCUMENT", 3072):
++        raise ValueError("Unexpected embedding cache provenance")
++    vectors = {}
++    for kind in ("raw", "prefixed"):
++        name = kind + ".jsonl"
++        raw = (root / name).read_bytes()
++        if hashlib.sha256(raw).hexdigest() != manifest["files"][name]["sha256"]:
++            raise ValueError("Embedding cache hash mismatch for " + name)
++        lines = raw.splitlines()
++        if len(lines) != 106 or len(lines) != manifest["files"][name]["rows"]:
++            raise ValueError("Incomplete embedding cache")
++        for line in lines:
++            row = json.loads(line)
++            text = row["text"]
++            if row["kind"] != kind or text in vectors or len(row["embedding"]) != 3072:
++                raise ValueError("Invalid embedding cache row")
++            vectors[text] = row["embedding"]
++    return vectors
++
++
++def lookup(directory, text):
++    return torch.tensor([load_vectors(directory)[text]], dtype=torch.float32)

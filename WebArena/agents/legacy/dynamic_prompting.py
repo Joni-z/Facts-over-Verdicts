@@ -28,7 +28,7 @@ from typing import Literal
 from warnings import warn
 
 from browsergym.core.action.base import AbstractActionSet
-from utils.browser_actions import ShoppingActionSet as HighLevelActionSet
+from browsergym.core.action.highlevel import HighLevelActionSet
 from browsergym.core.action.python import PythonActionSet
 
 from .utils.llm_utils import ParseError
@@ -440,6 +440,9 @@ Make sure to follow the template with proper tags:
 """
         return self.obs.add_screenshot(prompt)
 
+    from utils.reddit106_tokens import logged_shrink
+
+    @logged_shrink
     def shrink(self):
         self.history.shrink()
         self.obs.shrink()

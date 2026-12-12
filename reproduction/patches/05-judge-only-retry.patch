@@ -1,0 +1,173 @@
+diff --git a/WebArena/autoeval/evaluate_trajectory.py b/WebArena/autoeval/evaluate_trajectory.py
+index 5c06d24..35aac0e 100644
+--- a/WebArena/autoeval/evaluate_trajectory.py
++++ b/WebArena/autoeval/evaluate_trajectory.py
+@@ -21,6 +21,7 @@ import json
+ import argparse
+ import traceback
+ from autoeval.evaluator import Evaluator
++from utils.reddit106_judge_retry import retry_self
+ from autoeval.clients import CLIENT_DICT
+ 
+ 
+@@ -82,7 +83,7 @@ def process_sample(
+     clients = {model: CLIENT_DICT[model](model_name=model)}
+     evaluator = Evaluator(clients, log_save_path=log_save_path + "/trajs")
+     try:
+-        out, _ = evaluator(traj_info, model, eval_version)
++        out, _ = retry_self(evaluator, traj_info, model, eval_version)
+         eval_result = None
+         if out["status"].lower() == "success": eval_result = True
+         else: eval_result = False
+diff --git a/WebArena/utils/deepseek_transport.py b/WebArena/utils/deepseek_transport.py
+index db5cb79..5584c46 100644
+--- a/WebArena/utils/deepseek_transport.py
++++ b/WebArena/utils/deepseek_transport.py
+@@ -4,6 +4,7 @@ from types import SimpleNamespace
+ 
+ from openai import OpenAI
+ from utils.reddit106_evidence import record, sha256
++from utils.reddit106_judge_retry import InvalidJudgeOutput
+ 
+ 
+ class DeepSeekTransport:
+@@ -15,7 +16,8 @@ class DeepSeekTransport:
+     def generate_content(self, *, model, contents, config):
+         if self.client is None:
+             self.client = OpenAI(base_url="https://api.deepseek.com",
+-                                 api_key=os.environ["DEEPSEEK_API_KEY"], timeout=90.0, max_retries=0 if self.role == "extractor" else 1)
++                                 api_key=os.environ["DEEPSEEK_API_KEY"], timeout=90.0,
++                                 max_retries=1 if self.role == "actor" else 0)
+         if not isinstance(contents, str):
+             raise TypeError("Expected the upstream text prompt")
+         messages = []
+@@ -33,6 +35,7 @@ class DeepSeekTransport:
+         record("model_response", role=self.role, returned_model=reply.model, id=reply.id,
+                usage=reply.usage.model_dump() if reply.usage else None,
+                finish_reason=reply.choices[0].finish_reason if reply.choices else None)
++        invalid = InvalidJudgeOutput if self.role in {"self_judge", "benchmark_fuzzy_judge"} else RuntimeError
+         finish = reply.choices[0].finish_reason if reply.choices else None
+         content = reply.choices[0].message.content if reply.choices else None
+         no_text = not content or not content.strip()
+@@ -42,8 +45,8 @@ class DeepSeekTransport:
+             # The unmodified upstream parser handles this as an invalid reply.
+             return SimpleNamespace(text="")
+         if not reply.choices or reply.choices[0].finish_reason != "stop":
+-            raise RuntimeError("DeepSeek completion did not finish normally")
++            raise invalid("DeepSeek completion did not finish normally")
+         text = reply.choices[0].message.content
+         if not text or not text.strip():
+-            raise RuntimeError("DeepSeek completion had no visible text")
++            raise invalid("DeepSeek completion had no visible text")
+         return SimpleNamespace(text=text)
+diff --git b/WebArena/utils/reddit106_judge_retry.py b/WebArena/utils/reddit106_judge_retry.py
+new file mode 100644
+index 0000000..8e900f0
+--- /dev/null
++++ b/WebArena/utils/reddit106_judge_retry.py
+@@ -0,0 +1,64 @@
++"""Run up to two extra calls on the same saved judge input (PLAN Revision 1)."""
++import hashlib
++import json
++import os
++import time
++import uuid
++from functools import wraps
++from pathlib import Path
++
++from openai import APIError
++from utils.reddit106_evidence import record
++
++
++class JudgeRetriesExhausted(RuntimeError):
++    pass
++
++
++class InvalidJudgeOutput(ValueError):
++    pass
++
++
++def judge_call(role, payload, call):
++    evidence = Path(os.environ["RB_REDDIT106_EVIDENCE"]) / "judge-inputs"
++    evidence.mkdir(exist_ok=True)
++    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()
++    digest = hashlib.sha256(raw).hexdigest()
++    path = evidence / (uuid.uuid4().hex + ".json")
++    path.write_bytes(raw)
++    for attempt in range(1, 4):
++        frozen = path.read_bytes()
++        if hashlib.sha256(frozen).hexdigest() != digest:
++            raise RuntimeError("Stored judge input changed before replay")
++        record("judge_call", role=role, attempt=attempt, input_file=path.name, input_sha256=digest)
++        try:
++            result = call(json.loads(frozen))
++        except (AssertionError, APIError, InvalidJudgeOutput) as exc:
++            record("judge_failure", role=role, attempt=attempt, error=type(exc).__name__, input_sha256=digest)
++            if attempt == 3:
++                raise JudgeRetriesExhausted(role) from exc
++            if isinstance(exc, APIError):
++                seconds = (5, 20)[attempt - 1]
++                record("judge_backoff", role=role, seconds=seconds, attempt=attempt)
++                time.sleep(seconds)
++        else:
++            return result
++
++
++def retry_fuzzy(fn):
++    @wraps(fn)
++    def invoke(pred, reference, question):
++        payload = dict(pred=pred, reference=reference, question=question)
++        return judge_call("benchmark_fuzzy_judge", payload, lambda frozen: fn(**frozen))
++    return invoke
++
++
++def retry_self(evaluator, data, model, version):
++    def evaluate(frozen):
++        result = evaluator(frozen, model, version)
++        verdict = result[0]
++        status = verdict.get("status") if isinstance(verdict, dict) else None
++        if not isinstance(status, str) or status.lower() not in {"success", "failure"}:
++            raise InvalidJudgeOutput("Self-judge omitted a valid status")
++        return result
++    return judge_call("self_judge", data, evaluate)
+diff --git a/third_party/webarena/evaluation_harness/evaluators.py b/third_party/webarena/evaluation_harness/evaluators.py
+index 585f853..5a34557 100644
+--- a/third_party/webarena/evaluation_harness/evaluators.py
++++ b/third_party/webarena/evaluation_harness/evaluators.py
+@@ -436,7 +436,7 @@ def _setup_eval_logger():
+         _eval_logger.setLevel(logging.INFO)
+         log_path = os.path.join(os.environ.get("RB_REDDIT106_EVIDENCE", os.getcwd()), "gt_eval.jsonl")
+         from utils.reddit106_evidence import record
+-        record("grader", evaluator_source=__file__, helper_source=llm_fuzzy_match.__code__.co_filename)
++        record("grader", evaluator_source=__file__, helper_source=llm_fuzzy_match.__wrapped__.__code__.co_filename)
+         fh = logging.FileHandler(log_path, mode="a")
+         fh.setFormatter(logging.Formatter("%(message)s"))
+         _eval_logger.addHandler(fh)
+diff --git a/third_party/webarena/evaluation_harness/helper_functions.py b/third_party/webarena/evaluation_harness/helper_functions.py
+index 19c0ec4..4d9d001 100644
+--- a/third_party/webarena/evaluation_harness/helper_functions.py
++++ b/third_party/webarena/evaluation_harness/helper_functions.py
+@@ -26,6 +26,7 @@ except ImportError:
+ 
+ from google import genai
+ from utils.deepseek_transport import DeepSeekTransport
++from utils.reddit106_judge_retry import retry_fuzzy
+ from google.genai.types import HttpOptions, GenerateContentConfig
+ client = DeepSeekTransport("benchmark_fuzzy_judge")
+ 
+@@ -153,6 +154,7 @@ def gitlab_get_project_memeber_role(page: Page, account_name: str) -> str:
+     return role
+ 
+ 
++@retry_fuzzy
+ def llm_fuzzy_match(pred: str, reference: str, question: str) -> float:
+     """Check whether the prediction matches the reference with GPT4-turbo"""
+     messages: list[dict[str, Any]] = []
+@@ -194,6 +196,7 @@ def llm_fuzzy_match(pred: str, reference: str, question: str) -> float:
+         return 1.0
+ 
+ 
++@retry_fuzzy
+ def llm_ua_match(pred: str, reference: str, question: str) -> float:
+     """Check whether the prediction matches the reference with GPT-turbo"""
+     messages: list[dict[str, Any]] = []

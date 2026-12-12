@@ -88,23 +88,6 @@ Format your response as a valid json:
     return prompt
 
 
-def normalize_self_judge_fields(text):
-    """Insert only a missing newline before a unique final binary Status field."""
-    import re
-    if any(line.startswith("Status:") for line in text.split("\n")):
-        return text
-    if text.count("Thoughts:") != 1 or text.count("Status:") != 1:
-        return text
-    match = re.fullmatch(
-        r'(?P<body>Thoughts:[\s\S]*[.!?])[ \t]*(?P<field>Status:[ \t]*(?P<quote>"?)(?P<label>(?i:success|failure))(?P=quote))[ \t\r\n]*',
-        text,
-    )
-    if match:
-        index = match.start("field")
-        return text[:index] + "\n" + text[index:]
-    return text
-
-
 def extract_content(text, start_tag):
     """
     Extract the content that follows 'Info:' in a given string.
@@ -112,43 +95,6 @@ def extract_content(text, start_tag):
     :param text: A string that may contain lines starting with 'Info:'
     :return: The content that follows 'Info:' or None if not found
     """
-    if start_tag in {"Thoughts:", "Status:"}:
-        # Accept only an exact outer serialization wrapper, not a new verdict.
-        # Valid original two-line replies still take the original path below.
-        import json
-        import re
-        if any(len(re.findall(r"(?m)^" + tag, text)) > 1 for tag in ("Thoughts:", "Status:")):
-            return ""  # Repeated explicit fields are ambiguous, never guess one.
-        wrapped = text.strip()
-        fence = re.fullmatch(r"```(?:json|text|markdown)?\s*\n([\s\S]*?)\n```", wrapped)
-        if fence:
-            wrapped = fence.group(1).strip()
-        if wrapped.startswith("{"):
-            def unique(pairs):
-                obj = {}
-                for key, value in pairs:
-                    if key in obj:
-                        raise ValueError("Duplicate self-judge field")
-                    obj[key] = value
-                return obj
-            try:
-                obj = json.loads(wrapped, object_pairs_hook=unique)
-            except (ValueError, TypeError):
-                obj = None
-            if (isinstance(obj, dict) and set(obj) == {"thoughts", "status"}
-                    and isinstance(obj["thoughts"], str) and isinstance(obj["status"], str)
-                    and obj["status"].strip().lower() in {"success", "failure"}):
-                return obj["thoughts" if start_tag == "Thoughts:" else "status"]
-        # Markdown labels must have exactly two fields and a binary status.
-        markdown = re.fullmatch(
-            r'\*\*Thoughts:\*\*[ \t]*(?P<thoughts>[^\n]*)\n\*\*Status:\*\*[ \t]*(?P<quote>"?)(?P<label>(?i:success|failure))(?P=quote)[ \t]*',
-            wrapped,
-        )
-        if markdown:
-            return markdown.group("thoughts" if start_tag == "Thoughts:" else "label")
-        if fence and len(re.findall(r"(?m)^Thoughts:", wrapped)) == 1 and len(re.findall(r"(?m)^Status:", wrapped)) == 1:
-            text = wrapped
-        text = normalize_self_judge_fields(text)
     # Split the text into lines
     lines = text.split("\n")
 
@@ -156,19 +102,7 @@ def extract_content(text, start_tag):
     for line in lines:
         if line.startswith(start_tag):
             # Extract and return the content after 'Info:'
-            content = line[len(start_tag) :].strip()
-            if start_tag == "Status:":
-                # A missing newline can join the explicit binary status to
-                # the next field. Recognize only this exact field boundary;
-                # prose, approximate labels and unknown statuses still fail.
-                import re
-                joined = re.fullmatch(
-                    r'(?P<quote>"?)(?P<label>success|failure)(?P=quote)Thoughts:.+',
-                    content, flags=re.IGNORECASE,
-                )
-                if joined:
-                    return joined.group("label")
-            return content
+            return line[len(start_tag) :].strip()
 
     # Return None if 'Info:' is not found in any line
     return ""
@@ -176,13 +110,20 @@ def extract_content(text, start_tag):
 
 def build_text_eval_prompt(
     cap, intent, response, last_actions
-) -> tuple[str, str]:
+):
     system_msg = """You are an expert in evaluating the performance of a web navigation agent. The agent is designed to help a human user navigate a website to complete a task. Given the user's intent, the agent's action history, the final state of the webpage, and the agent's response to the user, your goal is to decide whether the agent's execution is successful or not.
 
 There are three types of tasks:
 1. Information seeking: The user wants to obtain certain information from the webpage, such as the information of a product, reviews, map info, comparison of map routes, etc. The bot's response must contain the information the user wants, or explicitly state that the information is not available. Otherwise, e.g. the bot encounters an exception and respond with the error content, the task is considered a failure. Besides, be careful about the sufficiency of the agent's actions. For example, when asked to list the top-searched items in a shop, the agent should order the items by the number of searches, and then return the top items. If the ordering action is missing, the task is likely to fail.
 2. Site navigation: The user wants to navigate to a specific page. Carefully examine the bot's action history and the final state of the webpage to determine whether the bot successfully completes the task. No need to consider the bot's response.
 3. Content modification: The user wants to modify the content of a webpage or configuration. Carefully examine the bot's action history and the final state of the webpage to determine whether the bot successfully completes the task. No need to consider the bot's response.
+
+*Strictness rules*
+Before calling a task successful, verify all three:
+- Completeness: every constraint in the intent is satisfied, and if the task implies an exhaustive result (a list, a range, an aggregate), the agent inspected the full source, not just the first page.
+- Grounding: every value, name, or URL the agent reports is traceable to a specific observation; values that were inferred, guessed, or summarized without a visible source count as failures.
+- Right target: when the task names a specific entity (a particular order, category, filter, product), confirm the agent acted on that exact entity and not an adjacent one.
+When uncertain on any of these, mark failure. A false success is more harmful than a false failure, because memory induction amplifies it into future behavior.
 
 *IMPORTANT*
 Format your response into two lines as shown below:

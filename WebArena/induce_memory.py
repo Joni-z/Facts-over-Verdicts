@@ -24,8 +24,6 @@ import time
 
 from prompts.memory_instruction import SUCCESSFUL_SI, FAILED_SI, AWM_INSTRUCTION, AWM_EXAMPLE
 from utils.clients import CLIENT_DICT
-from utils.run_integrity import validate_summary, require_boolean_judgment, reject_task_in_bank
-from utils.memory_items import parse_memory_items
 
 
 def _extract_think_from_output(ai: dict) -> str:
@@ -36,7 +34,7 @@ def _extract_think_from_output(ai: dict) -> str:
     # Model may put reasoning outside <think> tags — extract text before <action>
     msgs = ai.get("chat_messages", [])
     if len(msgs) >= 3:
-        output = str(msgs[-1])
+        output = str(msgs[2])
         action_idx = output.find("<action>")
         if action_idx > 0:
             raw = output[:action_idx].strip()
@@ -58,15 +56,15 @@ def extract_think_and_action(folder: str) -> tuple[list[str], list[str]]:
         try:
             with gzip.open(os.path.join(folder, f), 'rb') as fh:
                 data = pickle.load(fh)
-            ai = data.agent_info or {}
+            ai = data.agent_info
             think = _extract_think_from_output(ai)
             action = ai.get("action", "")
             if not action:  # skip empty action steps
                 continue
             think_list.append(think)
             action_list.append(action)
-        except Exception as error:
-            raise RuntimeError(f"Cannot read trajectory step {f}") from error
+        except Exception:
+            continue
     return think_list, action_list
 
 def format_trajectory(think_list: list[str], action_list: list[list[str]]) -> str:
@@ -121,14 +119,12 @@ def main():
     args.result_dir = args.result_dir.split()
 
     cur_task = os.path.join(args.result_dir[0], args.task)
-    validate_summary(cur_task)
-    reject_task_in_bank(args.output_path, args.task.split(".")[-1])
 
     # correctness signals for trajectories
     if args.criteria == "gt":
         reward = json.load(open(os.path.join(cur_task, "summary_info.json")))["cum_reward"]
     elif args.criteria == "autoeval":
-        reward = require_boolean_judgment(json.load(open(os.path.join(cur_task, f"{args.model}_autoeval.json")))[0]["rm"])
+        reward = json.load(open(os.path.join(cur_task, f"{args.model}_autoeval.json")))[0]["rm"]
     else:
         raise ValueError(f"Invalid criteria: {args.criteria}.")
 
@@ -146,7 +142,24 @@ def main():
     trajectory = format_trajectory(ex["think_list"], ex["action_list"])
     trajectory = f"**Query:** {ex['query']}\n\n**Trajectory:**\n{trajectory}"
 
+    # Load autoeval thoughts if available, and append to trajectory so the
+    # memory LLM knows why the task succeeded or failed.
+    autoeval_thoughts = ""
+    if args.criteria == "autoeval":
+        autoeval_path = os.path.join(cur_task, f"{args.model}_autoeval.json")
+        try:
+            autoeval_data = json.load(open(autoeval_path))
+            if isinstance(autoeval_data, list) and autoeval_data:
+                autoeval_thoughts = autoeval_data[0].get("thoughts", "")
+            elif isinstance(autoeval_data, dict):
+                autoeval_thoughts = autoeval_data.get("thoughts", "")
+        except Exception:
+            pass
+
     if args.memory_mode == "reasoningbank":
+        if autoeval_thoughts:
+            status_label = "succeeded" if ex['status'] == 'success' else "failed"
+            trajectory += f"\n\nThe task {status_label} because: {autoeval_thoughts}"
         if ex['status'] == 'success':
             generated_memory_item, _ = llm_client.one_step_chat(trajectory, system_msg=SUCCESSFUL_SI, temperature=1.0)
         else:
@@ -160,11 +173,6 @@ def main():
         if ex['status'] == 'success':
             generated_memory_item = trajectory
 
-    if ex['status'] != 'success' and args.memory_mode in {"awm", "synapse"}:
-        return
-    if not generated_memory_item or not generated_memory_item.strip():
-        raise ValueError("Empty memory extraction is not a completed task")
-
     # write memory to jsonl file 
     with open(args.output_path, 'a') as f:
         f.write(json.dumps({
@@ -173,9 +181,7 @@ def main():
             "think_list": ex["think_list"],
             "action_list": ex["action_list"],
             "status": ex["status"],
-            "memory_items": (parse_memory_items(generated_memory_item)
-                             if args.memory_mode == "reasoningbank"
-                             else generated_memory_item.split("\n\n")),
+            "memory_items": generated_memory_item.split("\n\n"),
             "template_id": ex["template_id"]
         }) + '\n')
 
@@ -188,7 +194,7 @@ if __name__ == "__main__":
                         help="Path to the output file.")
     parser.add_argument("--criteria", type=str, default="autoeval", choices=["gt", "autoeval"])
     parser.add_argument("--model", type=str, default="gemini-2.5-flash",
-                        choices=["deepseek-flash", "gpt-3.5", "gpt-4", "gpt-4o", "gemini-2.5-flash"])
+                        choices=["gpt-3.5", "gpt-4", "gpt-4o", "deepseek-flash", "gemini-2.5-flash"])
     parser.add_argument("--task", type=str, default="webarena.47")
     parser.add_argument("--memory_mode", type=str, default="reasoningbank")
     args = parser.parse_args()

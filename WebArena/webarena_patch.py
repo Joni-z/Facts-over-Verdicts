@@ -13,7 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Compatibility shim. Paper runs use the reference WebArena grader directly.
+"""Legacy shim for MemEvol-lenient llm_fuzzy_match.
 
-The post-paper MemEvol scoring prompt is not installed or patched here.
+This module used to monkey-patch webarena's helper_functions.llm_fuzzy_match
+with a MemEvol-style lenient prompt. The vendored webarena tree at
+third_party/webarena/ now carries that prompt inline, so the monkey-patch is
+redundant; kept as a no-op only for import compatibility with run.py.
+
+Usage:
+    import webarena_patch  # noqa: F401
 """

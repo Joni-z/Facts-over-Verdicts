@@ -2,7 +2,21 @@
 
 When agents misjudge their own success, experience memory hurts. We replace self-judged lessons with verifiable interface facts, which outperforms ReasoningBank on WebArena without any judge.
 
-This repository contains the code and method design for our final report (Data Mining independent study, New York University, Fall 2026). It builds on the public [ReasoningBank](https://github.com/google-research/reasoning-bank) release (ICLR 2026) and keeps its git history and Apache-2.0 license.
+This repository holds the source code for the final project report of the same title (DATS-SHU-200 Data Mining, New York University, Fall 2026) by Zhizhe Zhang.
+
+## What is ours and what is existing work
+
+This repository is built on the public [ReasoningBank](https://github.com/google-research/reasoning-bank) release by Ouyang et al. (ICLR 2026). Its git history and Apache-2.0 license are kept. Everything up to commit `ed80611` is the upstream authors' work; every later commit is ours.
+
+| Path | Origin | Contents |
+|---|---|---|
+| [`methods/rbv/`](methods/rbv/) | **Ours** | RB-V: a judge that sees the final page, certified writes, a selector that may answer NONE |
+| [`methods/rbv2/`](methods/rbv2/) | **Ours** | RB-V2: step log, fact extraction, evidence check, masking and page-matched display, with the frozen prompts |
+| [`reproduction/`](reproduction/) | **Ours** | The six patches used to run the baseline with DeepSeek-Flash, the settings and the task lists |
+| [`docs/METHOD_RBV.md`](docs/METHOD_RBV.md), [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md) | **Ours** | Method descriptions |
+| `WebArena/`, `third_party/webarena/` | Upstream, with our six patches applied | ReasoningBank's WebArena pipeline and vendored harness. `git diff ed80611 HEAD -- WebArena third_party` shows our changes: 12 files modified, 5 added |
+| `SWE-Bench/`, `third_party/src/`, `main.py`, `assets/method.png`, `assets/reasoningbank.png` | Upstream, unchanged | |
+| [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md) | Upstream | The original README with the setup instructions |
 
 ## The idea
 
@@ -12,54 +26,42 @@ We tried two fixes.
 
 | Method | What memory stores | Judge | Read path |
 |---|---|---|---|
-| ReasoningBank | success insights and failure reflections | LLM judge, sees the trajectory without its final page | top-1 by query embedding, once per task |
-| **RB-V** (v1) | success notes with the executed procedure, and certified failure lessons only | LLM judge that sees the final page | selector picks one of the top 5, or NONE |
-| **RB-V2** (v2) | interface facts (trap, requirement, control), each checked against the step log | none | facts for the current page, at every step, no LLM call |
+| ReasoningBank (baseline) | success insights and failure reflections | LLM judge, sees the trajectory without its final page | top-1 by query embedding, once per task |
+| **RB-V** (ours) | success notes with the executed procedure, and certified failure lessons only | LLM judge that sees the final page | selector picks one of the top 5, or NONE |
+| **RB-V2** (ours) | interface facts (trap, requirement, control), each checked against the step log | none | facts for the current page, at every step, no LLM call |
 
 RB-V shows that verified verdicts help only where success can be read off the page. RB-V2 removes verdicts from memory and stores what the website did instead.
 
 <p align="center"><img src="assets/rbv2_method.png" width="100%" alt="RB-V2"></p>
 
-## Repository layout
+## Running
 
-| Path | Contents |
-|---|---|
-| [`methods/rbv/`](methods/rbv/) | RB-V memory operations (`rbv_memory.py`) and the patch that wires them into `WebArena/run.py` |
-| [`methods/rbv2/`](methods/rbv2/) | RB-V2 step log, fact extraction, evidence check, masking and page-matched display (`rbv2.py`), with the frozen prompts (`PROMPTS.md`) |
-| [`docs/METHOD_RBV.md`](docs/METHOD_RBV.md), [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md) | Method descriptions |
-| [`WebArena/`](WebArena/) | ReasoningBank's WebArena pipeline with our changes for the reproduction: DeepSeek-Flash and embedding clients, request and usage logging, retry handling and protocol checks |
-| [`third_party/webarena/`](third_party/webarena/) | The vendored WebArena harness from the upstream release, with our evaluator fixes |
-| `SWE-Bench/`, `main.py` | Unchanged from the upstream release |
+1. Set up BrowserGym, the WebArena Docker sites and the task configs as in [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md).
+2. Set the environment variables listed in [`reproduction/README.md`](reproduction/README.md), at least `DEEPSEEK_API_KEY`, and put the vendored harness on the path:
+   ```bash
+   export PYTHONPATH="$(pwd)/third_party:$(pwd)/WebArena:$PYTHONPATH"
+   ```
+3. Baseline and no memory: run the upstream pipeline in `WebArena/` (`run.py`, `pipeline_memory.py`) with or without a memory path. Settings and task lists are in [`reproduction/`](reproduction/).
+4. RB-V: apply [`methods/rbv/rbv-integration.patch`](methods/rbv/rbv-integration.patch), which adds `rbv_memory.py` to `WebArena/` and turns off ReasoningBank's own retrieval when `RB_ARM=RB-V`. See [`docs/METHOD_RBV.md`](docs/METHOD_RBV.md).
+5. RB-V2: [`methods/rbv2/rbv2.py`](methods/rbv2/rbv2.py) is a library. Call its write path after each episode and its read path at each step. The entry points are listed in [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md#using-the-module).
 
-Experiment logs, trajectories, run evidence and host-specific orchestration scripts are not included.
+Both methods are libraries. In our runs, an episode harness specific to our hosts called them, restored the site before each episode and stored the outputs. That harness, the trajectories and the run logs are not included.
 
-## Setup
+## License and citation
 
-Follow the upstream instructions for BrowserGym, the WebArena Docker sites and the task configs; they are kept in this repository's history (`git show ed80611:README.md`). Then set:
-
-```bash
-export DEEPSEEK_API_KEY=...            # actor, judge, selector and fact extractor
-export RB_EMBEDDING_API=...            # embedding backend for ReasoningBank and RB-V retrieval (see WebArena/utils/embedding_client.py)
-export PYTHONPATH="$(pwd)/third_party:$(pwd)/WebArena:$PYTHONPATH"
-```
-
-Both methods are libraries. In our runs, an episode harness that is not included here called their write path after each episode and their read path before (RB-V) or during (RB-V2) the next one. `methods/rbv/rbv-integration.patch` adds `rbv_memory.py` to `WebArena/` and turns off ReasoningBank's own retrieval in `run.py` when `RB_ARM=RB-V`, so that the note chosen by RB-V's selector is the only memory in the prompt. The RB-V2 entry points are listed in [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md#using-the-module).
-
-## Acknowledgements and license
-
-This work builds on ReasoningBank by Ouyang et al. (Google Research), released under the Apache License 2.0 (see [`LICENSE`](LICENSE)). The upstream commits are preserved; our changes are in the commits that follow `ed80611`. WebArena and BrowserGym are used through their public releases.
+Apache License 2.0, as in the upstream release (see [`LICENSE`](LICENSE)). WebArena and BrowserGym are used through their public releases.
 
 ```bibtex
 @misc{zhang2026factsoververdicts,
   title  = {Facts over Verdicts: Rethinking Experience Memory for LLM Agents},
   author = {Zhang, Zhizhe},
   year   = {2026},
-  note   = {Final report, Data Mining (independent study), New York University}
+  note   = {Final project report, DATS-SHU-200 Data Mining, New York University}
 }
 
 @inproceedings{ouyang2026reasoningbank,
   title     = {ReasoningBank: Scaling Agent Self-Evolving with Reasoning Memory},
-  author    = {Ouyang, Siru and others},
+  author    = {Ouyang, Siru and Yan, Jun and Hsu, I-Hung and Chen, Yanfei and Jiang, Ke and Wang, Zifeng and Han, Rujun and Le, Long T. and Daruki, Samira and Tang, Xiangru and Tirumalashetty, Vishy and Lee, George and Rofouei, Mahsan and Lin, Hangfei and Han, Jiawei and Lee, Chen-Yu and Pfister, Tomas},
   booktitle = {International Conference on Learning Representations (ICLR)},
   year      = {2026}
 }

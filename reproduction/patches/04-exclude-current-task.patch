@@ -1,0 +1,15 @@
+diff --git a/WebArena/memory_management.py b/WebArena/memory_management.py
+index 7d3fac8..cdb69d0 100644
+--- a/WebArena/memory_management.py
++++ b/WebArena/memory_management.py
+@@ -220,7 +220,8 @@ def screening(cur_query: str,
+ 
+     # Calculate similarity scores for embeddings and current query
+     scores = (instruct_vec @ cache_emb.T).squeeze(0) * 100.0  # (N,)
+-    id2score = list(zip(cache_ids, scores.tolist()))
++    id2score = [(sid, score) for sid, score in zip(cache_ids, scores.tolist())
++                if str(sid) != str(task_id)]
+     id2score.sort(key=lambda x: x[1], reverse=True)
+ 
+     return id2score, [str(i) for i, _ in id2score]
+\ No newline at end of file

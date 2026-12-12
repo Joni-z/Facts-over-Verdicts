@@ -19,13 +19,13 @@ import numpy as np
 from PIL import Image
 from typing import Union, Optional
 from google import genai
+from utils.deepseek_transport import DeepSeekTransport
 from functools import partial
 from google.genai.types import HttpOptions, GenerateContentConfig
 import time
 import openai
 from openai import OpenAI, ChatCompletion
 from anthropic import AnthropicVertex
-from utils.deepseek_client import DeepSeekClient
 
 
 class GPT_Client:
@@ -135,7 +135,8 @@ class GEMINI_Client:
             {"role": "user", "content": "hi"},
         ])
         """
-        self.client = genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1"))
+        self.client = (DeepSeekTransport("extractor") if self.model_name == "deepseek-flash" else
+                       genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1")))
         chat_completion = self.client.models.generate_content(
             model=self.model_name,
             contents=messages[1]['content'],
@@ -158,11 +159,11 @@ class GEMINI_Client:
 
 
 CLIENT_DICT = {
-    "deepseek-flash": partial(DeepSeekClient, role="memory_extraction"),
     "gpt-3.5-turbo": GPT_Client,
     "gpt-4": GPT_Client,
     "gpt-4o": GPT4V_Client,
     "gemini-2.5-flash": GEMINI_Client,
+    "deepseek-flash": GEMINI_Client,
     "gemini-2.5-pro": GEMINI_Client,
     "claude-3-7-sonnet@20250219": CLAUDE_Client,
 }

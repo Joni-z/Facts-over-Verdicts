@@ -1,0 +1,86 @@
+diff --git a/WebArena/memory_management.py b/WebArena/memory_management.py
+index 33f59ce..7d3fac8 100644
+--- a/WebArena/memory_management.py
++++ b/WebArena/memory_management.py
+@@ -161,6 +161,9 @@ def select_memory(n: int,
+                                       cache_path=cache_path,
+                                       prefer_model=prefer_model)
+ 
++    from utils.reddit106_evidence import record
++    record("retrieval", task_id=task_id, candidates=ordered_ids,
++           selected=ordered_ids[:n], bank_ids=[row["task_id"] for row in reasoning_bank])
+     if not ordered_ids:
+         return {}
+ 
+diff --git a/WebArena/utils/deepseek_transport.py b/WebArena/utils/deepseek_transport.py
+index 35a5505..db5cb79 100644
+--- a/WebArena/utils/deepseek_transport.py
++++ b/WebArena/utils/deepseek_transport.py
+@@ -3,6 +3,7 @@ import os
+ from types import SimpleNamespace
+ 
+ from openai import OpenAI
++from utils.reddit106_evidence import record, sha256
+ 
+ 
+ class DeepSeekTransport:
+@@ -25,11 +26,19 @@ class DeepSeekTransport:
+                        extra_body={"thinking": {"type": "disabled"}})
+         if config.max_output_tokens is not None:
+             options["max_tokens"] = config.max_output_tokens
++        record("model_request", role=self.role, model=options["model"], temperature=options["temperature"],
++               max_tokens=options.get("max_tokens"), thinking="disabled", contents_sha256=sha256(contents),
++               system_sha256=sha256(config.system_instruction) if config.system_instruction is not None else None)
+         reply = self.client.chat.completions.create(**options)
++        record("model_response", role=self.role, returned_model=reply.model, id=reply.id,
++               usage=reply.usage.model_dump() if reply.usage else None,
++               finish_reason=reply.choices[0].finish_reason if reply.choices else None)
+         finish = reply.choices[0].finish_reason if reply.choices else None
+         content = reply.choices[0].message.content if reply.choices else None
+         no_text = not content or not content.strip()
+         if self.role == "actor" and (finish != "stop" or no_text):
++            record("actor_parser_repair", non_stop=finish != "stop", empty_text=no_text,
++                   finish_reason=finish, returned_text_sha256=sha256(content or ""))
+             # The unmodified upstream parser handles this as an invalid reply.
+             return SimpleNamespace(text="")
+         if not reply.choices or reply.choices[0].finish_reason != "stop":
+diff --git b/WebArena/utils/reddit106_evidence.py b/WebArena/utils/reddit106_evidence.py
+new file mode 100644
+index 0000000..82b75f5
+--- /dev/null
++++ b/WebArena/utils/reddit106_evidence.py
+@@ -0,0 +1,19 @@
++"""Append per-attempt evidence without changing the agent's decisions."""
++import hashlib
++import json
++import os
++import time
++from pathlib import Path
++
++
++def sha256(text):
++    return hashlib.sha256(text.encode()).hexdigest()
++
++
++def record(event, **fields):
++    directory = os.environ.get("RB_REDDIT106_EVIDENCE")
++    if not directory:
++        return
++    path = Path(directory) / "events.jsonl"
++    with path.open("a") as out:
++        out.write(json.dumps(dict(event=event, unix_time=time.time(), **fields)) + "\n")
+diff --git a/third_party/webarena/evaluation_harness/evaluators.py b/third_party/webarena/evaluation_harness/evaluators.py
+index e724469..585f853 100644
+--- a/third_party/webarena/evaluation_harness/evaluators.py
++++ b/third_party/webarena/evaluation_harness/evaluators.py
+@@ -434,7 +434,9 @@ def _setup_eval_logger():
+     import os
+     if not _eval_logger.handlers:
+         _eval_logger.setLevel(logging.INFO)
+-        log_path = os.path.join(os.getcwd(), "gt_eval.jsonl")
++        log_path = os.path.join(os.environ.get("RB_REDDIT106_EVIDENCE", os.getcwd()), "gt_eval.jsonl")
++        from utils.reddit106_evidence import record
++        record("grader", evaluator_source=__file__, helper_source=llm_fuzzy_match.__code__.co_filename)
+         fh = logging.FileHandler(log_path, mode="a")
+         fh.setFormatter(logging.Formatter("%(message)s"))
+         _eval_logger.addHandler(fh)

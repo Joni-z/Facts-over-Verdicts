@@ -1,0 +1,193 @@
+diff --git a/WebArena/agents/legacy/utils/chat_api.py b/WebArena/agents/legacy/utils/chat_api.py
+index 21e8157..27b0ba4 100644
+--- a/WebArena/agents/legacy/utils/chat_api.py
++++ b/WebArena/agents/legacy/utils/chat_api.py
+@@ -23,6 +23,7 @@ import logging
+ from typing import Tuple
+ import time
+ from google import genai
++from utils.deepseek_transport import DeepSeekTransport
+ from google.genai.types import HttpOptions, GenerateContentConfig
+ from typing import Callable
+ from pydantic import PrivateAttr
+@@ -97,7 +98,7 @@ class ChatModelArgs:
+                 temperature=self.temperature,
+                 max_tokens=self.max_new_tokens,
+             )
+-        elif self.model_name.startswith("gemini"):
++        elif self.model_name.startswith("gemini") or self.model_name == "deepseek-flash":
+             return ChatGemini(
+                 model_name=self.model_name,
+                 temperature=self.temperature,
+@@ -358,7 +359,8 @@ class ChatGemini(SimpleChatModel):
+             model_url (str, optional): The url of the model to use. If None, then model_name or model_name will be used. Defaults to None.
+         """
+         logging.info("Loading Gemini")
+-        client = genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1"))
++        client = (DeepSeekTransport("actor") if model_name == "deepseek-flash" else
++                  genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1")))
+ 
+         llm_fn = partial(
+             client.models.generate_content,
+diff --git a/WebArena/autoeval/clients.py b/WebArena/autoeval/clients.py
+index a1f10da..8d23096 100644
+--- a/WebArena/autoeval/clients.py
++++ b/WebArena/autoeval/clients.py
+@@ -20,6 +20,7 @@ import numpy as np
+ from PIL import Image
+ from typing import Union, Optional
+ from google import genai
++from utils.deepseek_transport import DeepSeekTransport
+ from functools import partial
+ from google.genai.types import HttpOptions, GenerateContentConfig
+ import time
+@@ -140,7 +141,8 @@ class GEMINI_Client:
+             {"role": "user", "content": "hi"},
+         ])
+         """
+-        self.client = genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1"))
++        self.client = (DeepSeekTransport("self_judge") if self.model_name == "deepseek-flash" else
++                       genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1")))
+         chat_completion = self.client.models.generate_content(
+             model=self.model_name,
+             contents=messages[1]['content'],
+@@ -167,6 +169,7 @@ CLIENT_DICT = {
+     "gpt-4": LM_Client,
+     "gpt-4o": GPT4V_Client,
+     "gemini-2.5-flash": GEMINI_Client,
++    "deepseek-flash": GEMINI_Client,
+     "gemini-2.5-pro": GEMINI_Client,
+     "claude-3-7-sonnet@20250219": CLAUDE_Client,
+ }
+\ No newline at end of file
+diff --git a/WebArena/autoeval/evaluate_trajectory.py b/WebArena/autoeval/evaluate_trajectory.py
+index ae52505..5c06d24 100644
+--- a/WebArena/autoeval/evaluate_trajectory.py
++++ b/WebArena/autoeval/evaluate_trajectory.py
+@@ -170,7 +170,7 @@ if __name__ == "__main__":
+                         help="Path to the result directory, e.g., 'webarena.0'.")
+     # autoeval
+     parser.add_argument("--model", type=str, default="gemini-2.5-flash",
+-                        choices=['gemini-2.5-flash', 'claude-3-7-sonnet@20250219', 'gemini-2.5-pro', "google/gemma-3-12b-it"])
++                        choices=['gemini-2.5-flash', "deepseek-flash", 'claude-3-7-sonnet@20250219', 'gemini-2.5-pro', "google/gemma-3-12b-it"])
+     parser.add_argument("--prompt", type=str, default="text",
+                         choices=["text", "vision"])
+     parser.add_argument("--log_dir", type=str, default=None,
+diff --git a/WebArena/induce_memory.py b/WebArena/induce_memory.py
+index 7dd8bc4..7b3f97c 100644
+--- a/WebArena/induce_memory.py
++++ b/WebArena/induce_memory.py
+@@ -194,7 +194,7 @@ if __name__ == "__main__":
+                         help="Path to the output file.")
+     parser.add_argument("--criteria", type=str, default="autoeval", choices=["gt", "autoeval"])
+     parser.add_argument("--model", type=str, default="gemini-2.5-flash",
+-                        choices=["gpt-3.5", "gpt-4", "gpt-4o", "gemini-2.5-flash"])
++                        choices=["gpt-3.5", "gpt-4", "gpt-4o", "deepseek-flash", "gemini-2.5-flash"])
+     parser.add_argument("--task", type=str, default="webarena.47")
+     parser.add_argument("--memory_mode", type=str, default="reasoningbank")
+     args = parser.parse_args()
+diff --git a/WebArena/pipeline_memory.py b/WebArena/pipeline_memory.py
+index cb9b902..7ddd455 100644
+--- a/WebArena/pipeline_memory.py
++++ b/WebArena/pipeline_memory.py
+@@ -94,7 +94,7 @@ if __name__ == "__main__":
+     parser.add_argument("--end_index", type=int, default=None)
+     parser.add_argument("--output_dir", type=str, default=None)
+     parser.add_argument("--model", type=str, default="gemini-2.5-flash",
+-                        choices=["gemini-2.5-flash", "claude-3-7-sonnet@20250219", "gemini-2.5-pro", "google/gemma-3-12b-it"])
++                        choices=["gemini-2.5-flash", "deepseek-flash", "claude-3-7-sonnet@20250219", "gemini-2.5-pro", "google/gemma-3-12b-it"])
+     parser.add_argument("--prev_id", type=int, default=-1)
+     parser.add_argument("--memory_mode", type=str, default="reasoningbank",
+                         choices=["no_memory", "reasoningbank", "awm", "synapse"])
+diff --git a/WebArena/utils/clients.py b/WebArena/utils/clients.py
+index 4104684..bb49adc 100644
+--- a/WebArena/utils/clients.py
++++ b/WebArena/utils/clients.py
+@@ -19,6 +19,7 @@ import numpy as np
+ from PIL import Image
+ from typing import Union, Optional
+ from google import genai
++from utils.deepseek_transport import DeepSeekTransport
+ from functools import partial
+ from google.genai.types import HttpOptions, GenerateContentConfig
+ import time
+@@ -134,7 +135,8 @@ class GEMINI_Client:
+             {"role": "user", "content": "hi"},
+         ])
+         """
+-        self.client = genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1"))
++        self.client = (DeepSeekTransport("extractor") if self.model_name == "deepseek-flash" else
++                       genai.Client(vertexai=True, http_options=HttpOptions(api_version="v1")))
+         chat_completion = self.client.models.generate_content(
+             model=self.model_name,
+             contents=messages[1]['content'],
+@@ -161,6 +163,7 @@ CLIENT_DICT = {
+     "gpt-4": GPT_Client,
+     "gpt-4o": GPT4V_Client,
+     "gemini-2.5-flash": GEMINI_Client,
++    "deepseek-flash": GEMINI_Client,
+     "gemini-2.5-pro": GEMINI_Client,
+     "claude-3-7-sonnet@20250219": CLAUDE_Client,
+ }
+\ No newline at end of file
+diff --git b/WebArena/utils/deepseek_transport.py b/WebArena/utils/deepseek_transport.py
+new file mode 100644
+index 0000000..35a5505
+--- /dev/null
++++ b/WebArena/utils/deepseek_transport.py
+@@ -0,0 +1,40 @@
++"""Adapt the authors' generate_content calls to DeepSeek chat completions."""
++import os
++from types import SimpleNamespace
++
++from openai import OpenAI
++
++
++class DeepSeekTransport:
++    def __init__(self, role):
++        self.role = role
++        self.models = self
++        self.client = None
++
++    def generate_content(self, *, model, contents, config):
++        if self.client is None:
++            self.client = OpenAI(base_url="https://api.deepseek.com",
++                                 api_key=os.environ["DEEPSEEK_API_KEY"], timeout=90.0, max_retries=0 if self.role == "extractor" else 1)
++        if not isinstance(contents, str):
++            raise TypeError("Expected the upstream text prompt")
++        messages = []
++        if config.system_instruction is not None:
++            messages.append({"role": "system", "content": config.system_instruction})
++        messages.append({"role": "user", "content": contents})
++        options = dict(model="deepseek-flash", messages=messages, temperature=config.temperature,
++                       extra_body={"thinking": {"type": "disabled"}})
++        if config.max_output_tokens is not None:
++            options["max_tokens"] = config.max_output_tokens
++        reply = self.client.chat.completions.create(**options)
++        finish = reply.choices[0].finish_reason if reply.choices else None
++        content = reply.choices[0].message.content if reply.choices else None
++        no_text = not content or not content.strip()
++        if self.role == "actor" and (finish != "stop" or no_text):
++            # The unmodified upstream parser handles this as an invalid reply.
++            return SimpleNamespace(text="")
++        if not reply.choices or reply.choices[0].finish_reason != "stop":
++            raise RuntimeError("DeepSeek completion did not finish normally")
++        text = reply.choices[0].message.content
++        if not text or not text.strip():
++            raise RuntimeError("DeepSeek completion had no visible text")
++        return SimpleNamespace(text=text)
+diff --git a/third_party/webarena/evaluation_harness/helper_functions.py b/third_party/webarena/evaluation_harness/helper_functions.py
+index 4c2c336..19c0ec4 100644
+--- a/third_party/webarena/evaluation_harness/helper_functions.py
++++ b/third_party/webarena/evaluation_harness/helper_functions.py
+@@ -25,8 +25,9 @@ except ImportError:
+     pass
+ 
+ from google import genai
++from utils.deepseek_transport import DeepSeekTransport
+ from google.genai.types import HttpOptions, GenerateContentConfig
+-client = genai.Client(http_options=HttpOptions(api_version="v1"))
++client = DeepSeekTransport("benchmark_fuzzy_judge")
+ 
+ 
+ def shopping_get_auth_token() -> str:
