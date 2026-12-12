@@ -33,4 +33,4 @@ In the 42-pair fixed-bank development replay, trap-exposed runs solved 7/8 again
 | `snapshot(sources)` | Merges admitted facts from earlier tasks into a page-indexed bank |
 | `display(snapshot, url, query, previous_matches)` / `step_prompt(...)` | Selects at most two facts for the current page and adds them to the actor's prompt |
 
-`extract(log)` sends the extraction request through our run harness (request journal and retry policy). To call another model, use `extraction_prompt` with your own client and pass the reply to `parse_items`.
+`extract(log)` uses the published DeepSeek transport and requests logging through `RB_REDDIT106_EVIDENCE`. It uses the run harness's request journal when installed and the repository's bounded retry helper otherwise. To call another model, use `extraction_prompt` with your own client and pass the reply to `parse_items`.

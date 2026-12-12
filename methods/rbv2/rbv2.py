@@ -636,22 +636,38 @@ def store(task_id,log,facts):
 
 
 def extract(log):
-    """W2 with the frozen transport, request reservations, and provider usage journal."""
+    """Run W2 with the frozen prompt and bounded retries."""
     import os
     from types import SimpleNamespace
-    from journal_judge import bounded
     from utils.deepseek_transport import DeepSeekTransport
-    from utils.reddit106_judge_retry import InvalidJudgeOutput,JudgeRetriesExhausted
+    from utils.reddit106_judge_retry import InvalidJudgeOutput, JudgeRetriesExhausted, judge_call
     from utils.reddit106_evidence import record
-    root=Path(os.environ['RB_REDDIT106_EVIDENCE'])
+
+    try:
+        from journal_judge import bounded
+    except ModuleNotFoundError as error:
+        if error.name != "journal_judge":
+            raise
+        bounded = None
+
     def evaluate(frozen):
-        config=SimpleNamespace(system_instruction=None,temperature=1.0,max_output_tokens=None)
+        config = SimpleNamespace(system_instruction=None, temperature=1.0, max_output_tokens=None)
         try:
-            reply=DeepSeekTransport('extractor').generate_content(model='deepseek-flash',contents=frozen['prompt'],config=config).text
-            record('rbv2_reply',role='extractor',answer=reply)
-            items=parse_items(reply)
-        except (ValueError,RuntimeError) as exc:
-            raise InvalidJudgeOutput('Invalid W2 reply') from exc
-        return dict(answer=reply,value=items)
-    try:return bounded(root/'extractor-call','extractor',dict(prompt=extraction_prompt(log)),evaluate)
-    except JudgeRetriesExhausted:return dict(answer=None,value=[],exhausted=True)
+            reply = DeepSeekTransport("extractor").generate_content(
+                model="deepseek-flash", contents=frozen["prompt"], config=config
+            ).text
+            record("rbv2_reply", role="extractor", answer=reply)
+            items = parse_items(reply)
+        except (ValueError, RuntimeError) as error:
+            raise InvalidJudgeOutput("Invalid W2 reply") from error
+        return dict(answer=reply, value=items)
+
+    payload = dict(prompt=extraction_prompt(log))
+    root = Path(os.environ["RB_REDDIT106_EVIDENCE"])
+    try:
+        if bounded is None:
+            root.mkdir(parents=True, exist_ok=True)
+            return judge_call("extractor", payload, evaluate)
+        return bounded(root / "extractor-call", "extractor", payload, evaluate)
+    except JudgeRetriesExhausted:
+        return dict(answer=None, value=[], exhausted=True)

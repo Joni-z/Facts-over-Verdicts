@@ -29,7 +29,6 @@ outside the website." / (empty line).
 
 ## W4 rendering template (deterministic; the fact body comes from the log, with listed entities replaced by {kind})
 single step: On "{title}" ({path}): {action} -> {result}.
-route: From "{title0}" ({path0}): {action1} -> {result1}; {action2} -> {result2} ...
 result is one of: opens "{title}" ({path})[; shows: {signal}] | the page updates; shows: {signal} | nothing changes |
 error: {message} | leaves the website ({host})
 then, if kept: Note: {gloss}  and, if present: Untested alternative: {alternative}

@@ -1,0 +1,84 @@
+{
+  "source": {
+    "title": "When Agent Memory Hurts, and How to Make It Help",
+    "date": "2026-12-10",
+    "sha256": "0b6d210fbc730eaf94898d0a6e3d785c94a2e3839064dd030820ff85065b70f5",
+    "slides": [
+      3,
+      5,
+      7
+    ]
+  },
+  "backbone": "DeepSeek-Flash",
+  "runs_per_method": 1,
+  "methods": {
+    "NM": "No memory",
+    "RB": "ReasoningBank",
+    "RBV": "RB-V",
+    "RBV2": "RB-V2"
+  },
+  "reproduction": {
+    "Reddit": {
+      "NM": 64.2,
+      "RB": 60.4,
+      "diff": -3.8,
+      "p": 0.48,
+      "steps_NM": 10.9,
+      "steps_RB": 12.9
+    },
+    "Shopping": {
+      "NM": 52.9,
+      "RB": 50.3,
+      "diff": -2.7,
+      "p": 0.41,
+      "steps_NM": 9.8,
+      "steps_RB": 10.5
+    }
+  },
+  "comparison": [
+    {
+      "site": "Reddit",
+      "tasks": 105,
+      "solved": {
+        "NM": 67,
+        "RB": 63,
+        "RBV": 72,
+        "RBV2": 72
+      }
+    },
+    {
+      "site": "Shopping",
+      "tasks": 162,
+      "solved": {
+        "NM": 90,
+        "RB": 82,
+        "RBV": 88,
+        "RBV2": 94
+      }
+    },
+    {
+      "site": "GitLab",
+      "tasks": 85,
+      "solved": {
+        "NM": 39,
+        "RB": 37,
+        "RBV": 39,
+        "RBV2": 40
+      }
+    },
+    {
+      "site": "Overall",
+      "tasks": 352,
+      "solved": {
+        "NM": 196,
+        "RB": 182,
+        "RBV": 199,
+        "RBV2": 206
+      }
+    }
+  ],
+  "notes": {
+    "reproduction": "NM and RB are success rates in percent. diff is RB minus NM in percentage points. p is the paired exact McNemar p-value. steps values are means per episode.",
+    "comparison": "Final presentation aggregates. Some counts are recovered from rounded bar labels, sample sizes, and reported count and point differences. Each task counts equally overall. Per-task outcomes for these aggregates are not included."
+  }
+}

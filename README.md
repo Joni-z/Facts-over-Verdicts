@@ -1,6 +1,6 @@
 # Facts over Verdicts: Rethinking Experience Memory for LLM Agents
 
-When agents misjudge their own success, experience memory hurts. We replace self-judged lessons with verifiable interface facts, which outperforms ReasoningBank on WebArena without any judge.
+ReasoningBank's memory can carry a mistaken self-judgment into later tasks. We replaced self-judged lessons with observations checked against the browser step log. In the final presentation's WebArena comparison, RB-V2 outscored ReasoningBank on three sites without a self-judge in its memory pipeline.
 
 This repository holds the source code for the final project report of the same title (DATS-SHU-200 Data Mining, New York University, Fall 2026) by Zhizhe Zhang.
 
@@ -20,7 +20,7 @@ This repository is built on the public [ReasoningBank](https://github.com/google
 
 ## The idea
 
-ReasoningBank's memory is subjective. After every attempt the agent's own LLM judge decides whether the task succeeded, and the extractor writes a *success insight* or a *failure reflection* accordingly. When we ran the public code with a different backbone (DeepSeek-Flash) on WebArena, memory made the agent worse. The judge never sees the page after the final action, so on Reddit 61 of 64 real successes were stored as failure reflections, and invented causes spread to later tasks.
+After each attempt ReasoningBank's LLM judge labels the outcome, and the extractor writes a *success insight* or a *failure reflection*. In our DeepSeek-Flash reproduction, success rates fell from 64.2% to 60.4% on 106 Reddit tasks and from 52.9% to 50.3% on 187 Shopping tasks. The judge misses the page after the final action. On Reddit the memory bank stored 61 of 64 real successes as failure reflections, and an invented cause from task 609 reached later tasks.
 
 We tried two fixes.
 
@@ -30,9 +30,24 @@ We tried two fixes.
 | **RB-V** (ours) | success notes with the executed procedure, and certified failure lessons only | LLM judge that sees the final page | selector picks one of the top 5, or NONE |
 | **RB-V2** (ours) | interface facts (trap, requirement, control), each checked against the step log | none | facts for the current page, at every step, no LLM call |
 
-RB-V shows that verified verdicts help only where success can be read off the page. RB-V2 removes verdicts from memory and stores what the website did instead.
+RB-V gained more on the task types where its success notes were more accurate. RB-V2 dispenses with memory verdicts and records how the website responded. The WebArena grader scores all methods independently.
 
 <p align="center"><img src="assets/rbv2_method.png" width="100%" alt="RB-V2"></p>
+
+## Results in the final presentation
+
+Tasks solved on the comparison sets reported in the December 10, 2026 presentation, slides 5 and 7.
+
+| Site | Tasks | No memory | ReasoningBank | RB-V | RB-V2 |
+|---|---:|---:|---:|---:|---:|
+| Reddit | 105 | 67 | 63 | 72 | 72 |
+| Shopping | 162 | 90 | 82 | 88 | 94 |
+| GitLab | 85 | 39 | 37 | 39 | 40 |
+| **Overall** | **352** | **196** | **182** | **199** | **206** |
+
+Across the 352 tasks, RB-V2 scored 6.8 percentage points above ReasoningBank, 2.0 above RB-V and 2.8 above no memory. Each task carries equal weight. The results describe one run per method on DeepSeek-Flash. The presentation reports aggregate counts, so the table does not establish paired statistical significance.
+
+The [results JSON](reproduction/presentation_results.json) records the presentation aggregates and identifies the source deck. The [task lists](reproduction/task_sets.json) cover the 106 Reddit, 187 Shopping and 88 GitLab tasks selected before the four-method comparison. The release provides neither the final comparison task lists nor their per-task outcomes.
 
 ## Running
 

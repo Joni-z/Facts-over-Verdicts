@@ -1,5 +1,5 @@
 {
- "_note": "Task IDs used in the report. Reddit and Shopping are all single-site tasks of that site in WebArena; GitLab is the 88-task whole-template subset.",
+ "_note": "Initial task IDs. Reddit and Shopping contain all their single-site WebArena tasks. GitLab contains an 88-task subset made of whole intent templates. The final presentation reports smaller comparison sets.",
  "reddit": [
   27,
   28,

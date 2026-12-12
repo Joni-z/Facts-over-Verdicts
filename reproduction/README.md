@@ -4,7 +4,7 @@ This folder documents how the baseline in the report was reproduced.
 
 ## Code state
 
-The baseline runs the public ReasoningBank code at upstream commit `ed80611` with the six patches in [`patches/`](patches/). The patches are already applied in this repository's `WebArena/` and `third_party/` folders, so `git diff ed80611 HEAD -- WebArena third_party` shows exactly what they change. None of them changes a prompt, the judge's input, the extraction logic, top-1 retrieval or the grader.
+The baseline runs the public ReasoningBank code at upstream commit `ed80611` with the six patches in [`patches/`](patches/). The patches are included in this repository's `WebArena/` and `third_party/` folders. The prompts, self-judge input, extraction logic, top-1 retrieval rule and benchmark scoring rules follow the upstream implementation. The fuzzy-match grader uses the DeepSeek backend with request logging and bounded retries.
 
 | Patch | Purpose |
 |---|---|
@@ -20,7 +20,7 @@ The baseline runs the public ReasoningBank code at upstream commit `ed80611` wit
 | Component | Setting |
 |---|---|
 | Benchmark | WebArena through BrowserGym 0.14.1, self-hosted site containers |
-| Tasks | [`task_sets.json`](task_sets.json): Reddit 106 tasks (21 intent templates), Shopping 187 (48 templates), GitLab 88-task subset of whole templates (22 templates) |
+| Initial task lists | [`task_sets.json`](task_sets.json) lists 106 Reddit tasks (21 intent templates), 187 Shopping tasks (48 templates) and 88 GitLab tasks from whole templates (22 templates) |
 | LLM roles | `deepseek-flash`, thinking disabled, as actor, judge, extractor and fuzzy-match grader |
 | Temperatures | Actor 0.7, judge 0, extractor 1.0, fuzzy-match grader 0 (the public code's values) |
 | Retrieval | `gemini-embedding-001`, 3072 dimensions, cosine similarity, top-1 earlier task |
@@ -40,6 +40,8 @@ The baseline runs the public ReasoningBank code at upstream commit `ed80611` wit
 
 BrowserGym, the WebArena Docker sites and the task config files are set up as in the upstream instructions, kept in [`docs/UPSTREAM_README.md`](../docs/UPSTREAM_README.md).
 
-## What is not in this repository
+## Presentation results and available artifacts
 
-The per-episode harness that restored site state, interleaved the methods and sealed each episode's outputs was specific to our hosts and is not included. Trajectories, model request logs and per-task outcomes are not included either. The report's appendix lists the run-record values.
+[`presentation_results.json`](presentation_results.json) contains the final presentation's baseline comparison and four-method aggregates. Its final comparison uses 105 Reddit, 162 Shopping and 85 GitLab tasks. The report's provenance appendix describes where the earlier run summary differs.
+
+The public release includes method modules, prompts, baseline patches, initial task lists and presentation aggregates. The host-specific episode harness, cached run inputs, exact final comparison task lists, trajectories and per-task outputs are unavailable in the release.
