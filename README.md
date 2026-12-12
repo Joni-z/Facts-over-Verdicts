@@ -1,12 +1,12 @@
 # Facts over Verdicts: Rethinking Experience Memory for LLM Agents
 
-ReasoningBank's memory can carry a mistaken self-judgment into later tasks. We replaced self-judged lessons with observations checked against the browser step log. In the final presentation's WebArena comparison, RB-V2 outscored ReasoningBank on three sites without a self-judge in its memory pipeline.
+When ReasoningBank misjudges whether an attempt succeeded, that mistake can stay in memory and affect later tasks. Instead of storing self-judged lessons, we record observations checked against the browser step log. In the WebArena comparison from our final presentation, RB-V2 scored higher than ReasoningBank on three sites without using a self-judge in its memory pipeline.
 
-This repository holds the source code for the final project report of the same title (DATS-SHU-200 Data Mining, New York University, Fall 2026) by Zhizhe Zhang.
+This repository contains the code for Zhizhe Zhang's final project report of the same title (DATS-SHU-200 Data Mining, New York University, Fall 2026).
 
 ## What is ours and what is existing work
 
-This repository is built on the public [ReasoningBank](https://github.com/google-research/reasoning-bank) release by Ouyang et al. (ICLR 2026). Its git history and Apache-2.0 license are kept. Everything up to commit `ed80611` is the upstream authors' work; every later commit is ours.
+Our code builds on the public [ReasoningBank](https://github.com/google-research/reasoning-bank) release by Ouyang et al. (ICLR 2026), keeping its git history and Apache-2.0 license intact. Commits up to `ed80611` come from the upstream authors, and every commit after that is ours.
 
 | Path | Origin | Contents |
 |---|---|---|
@@ -20,9 +20,9 @@ This repository is built on the public [ReasoningBank](https://github.com/google
 
 ## The idea
 
-After each attempt ReasoningBank's LLM judge labels the outcome, and the extractor writes a *success insight* or a *failure reflection*. In our DeepSeek-Flash reproduction, success rates fell from 64.2% to 60.4% on 106 Reddit tasks and from 52.9% to 50.3% on 187 Shopping tasks. The judge misses the page after the final action. On Reddit the memory bank stored 61 of 64 real successes as failure reflections, and an invented cause from task 609 reached later tasks.
+After each attempt, ReasoningBank uses an LLM judge to label the outcome and writes either a *success insight* or a *failure reflection* to memory. When we reproduced this setup on DeepSeek-Flash, success rates dropped from 64.2% to 60.4% on 106 Reddit tasks and from 52.9% to 50.3% on 187 Shopping tasks. Its judge never sees the page after the final action. On Reddit, 61 of 64 real successes ended up stored as failure reflections, and an invented cause from task 609 later surfaced on other tasks.
 
-We tried two fixes.
+To work around this, we tested two approaches.
 
 | Method | What memory stores | Judge | Read path |
 |---|---|---|---|
@@ -30,13 +30,13 @@ We tried two fixes.
 | **RB-V** (ours) | success notes with the executed procedure, and certified failure lessons only | LLM judge that sees the final page | selector picks one of the top 5, or NONE |
 | **RB-V2** (ours) | interface facts (trap, requirement, control), each checked against the step log | none | facts for the current page, at every step, no LLM call |
 
-RB-V gained more on the task types where its success notes were more accurate. RB-V2 dispenses with memory verdicts and records how the website responded. The WebArena grader scores all methods independently.
+RB-V saw larger gains on task types where its success notes were more accurate, while RB-V2 drops memory verdicts and records how the website responded instead. All methods are scored independently by the WebArena grader.
 
 <p align="center"><img src="assets/rbv2_method.png" width="100%" alt="RB-V2"></p>
 
 ## Results in the final presentation
 
-Tasks solved on the comparison sets reported in the December 10, 2026 presentation, slides 5 and 7.
+The table below lists tasks solved on the comparison sets from slides 5 and 7 of the December 10, 2026 presentation.
 
 | Site | Tasks | No memory | ReasoningBank | RB-V | RB-V2 |
 |---|---:|---:|---:|---:|---:|
@@ -45,26 +45,26 @@ Tasks solved on the comparison sets reported in the December 10, 2026 presentati
 | GitLab | 85 | 39 | 37 | 39 | 40 |
 | **Overall** | **352** | **196** | **182** | **199** | **206** |
 
-Across the 352 tasks, RB-V2 scored 6.8 percentage points above ReasoningBank, 2.0 above RB-V and 2.8 above no memory. Each task carries equal weight. The results describe one run per method on DeepSeek-Flash. The presentation reports aggregate counts, so the table does not establish paired statistical significance.
+Weighting all 352 tasks equally, RB-V2 scored 6.8 percentage points above ReasoningBank, 2.0 above RB-V, and 2.8 above no memory. These numbers come from one run per method on DeepSeek-Flash. Because the presentation reports aggregate counts, the table does not establish paired statistical significance.
 
-The [results JSON](reproduction/presentation_results.json) records the presentation aggregates and identifies the source deck. The [task lists](reproduction/task_sets.json) cover the 106 Reddit, 187 Shopping and 88 GitLab tasks selected before the four-method comparison. The release provides neither the final comparison task lists nor their per-task outcomes.
+Presentation aggregates and source deck details are recorded in the [results JSON](reproduction/presentation_results.json), and the [task lists](reproduction/task_sets.json) contain the 106 Reddit, 187 Shopping, and 88 GitLab tasks selected before the four-method comparison. This release does not include the final comparison task lists or their per-task outcomes.
 
 ## Running
 
-1. Set up BrowserGym, the WebArena Docker sites and the task configs as in [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md).
-2. Set the environment variables listed in [`reproduction/README.md`](reproduction/README.md), at least `DEEPSEEK_API_KEY`, and put the vendored harness on the path:
+1. Follow [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md) to set up BrowserGym, the WebArena Docker sites, and the task configs.
+2. Export the environment variables from [`reproduction/README.md`](reproduction/README.md) (at least `DEEPSEEK_API_KEY`) and add the vendored harness to your Python path:
    ```bash
    export PYTHONPATH="$(pwd)/third_party:$(pwd)/WebArena:$PYTHONPATH"
    ```
-3. Baseline and no memory: run the upstream pipeline in `WebArena/` (`run.py`, `pipeline_memory.py`) with or without a memory path. Settings and task lists are in [`reproduction/`](reproduction/).
-4. RB-V: apply [`methods/rbv/rbv-integration.patch`](methods/rbv/rbv-integration.patch), which adds `rbv_memory.py` to `WebArena/` and turns off ReasoningBank's own retrieval when `RB_ARM=RB-V`. See [`docs/METHOD_RBV.md`](docs/METHOD_RBV.md).
-5. RB-V2: [`methods/rbv2/rbv2.py`](methods/rbv2/rbv2.py) is a library. Call its write path after each episode and its read path at each step. The entry points are listed in [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md#using-the-module).
+3. For the baseline and no-memory runs, use the upstream pipeline in `WebArena/` (`run.py`, `pipeline_memory.py`) with or without a memory path; the settings and task lists are in [`reproduction/`](reproduction/).
+4. Running RB-V requires applying [`methods/rbv/rbv-integration.patch`](methods/rbv/rbv-integration.patch), which adds `rbv_memory.py` to `WebArena/` and turns off ReasoningBank's own retrieval when `RB_ARM=RB-V`. Details are in [`docs/METHOD_RBV.md`](docs/METHOD_RBV.md).
+5. To use RB-V2, call the write path in [`methods/rbv2/rbv2.py`](methods/rbv2/rbv2.py) after each episode and its read path at each step, using the entry points listed in [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md#using-the-module).
 
-Both methods are libraries. In our runs, an episode harness specific to our hosts called them, restored the site before each episode and stored the outputs. That harness, the trajectories and the run logs are not included.
+Both methods are provided as libraries. In our experiments, a host-specific episode harness drove the runs, restored the site before each episode, and saved the outputs. That harness, the trajectories, and the run logs are not included.
 
 ## License and citation
 
-Apache License 2.0, as in the upstream release (see [`LICENSE`](LICENSE)). WebArena and BrowserGym are used through their public releases.
+This project follows the upstream release under Apache License 2.0 (see [`LICENSE`](LICENSE)). WebArena and BrowserGym are used via their public releases.
 
 ```bibtex
 @misc{zhang2026factsoververdicts,
