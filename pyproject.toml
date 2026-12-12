@@ -24,3 +24,8 @@ dependencies = [
     "pillow>=11.2.1",
     "torch>=2.7.0",
 ]
+
+[tool.uv]
+# Playwright 1.44.0 pins greenlet 3.0.3, which cannot build on Python 3.13.
+# Keep the original browser version and use the compatible greenlet runtime.
+override-dependencies = ["greenlet==3.2.4"]

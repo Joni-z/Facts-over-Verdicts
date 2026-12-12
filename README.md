@@ -1,125 +1,66 @@
-# ReasoningBank: Scaling Agent Self-Evolving with Reasoning Memory
+# Facts over Verdicts: Rethinking Experience Memory for LLM Agents
 
-## 📜 Overview
+When agents misjudge their own success, experience memory hurts. We replace self-judged lessons with verifiable interface facts, which outperforms ReasoningBank on WebArena without any judge.
 
-<p align="center">
-    <img src="assets/reasoningbank.png" width="80%" alt="intro_case">
-</p>
+This repository contains the code and method design for our final report (Data Mining independent study, New York University, Fall 2026). It builds on the public [ReasoningBank](https://github.com/google-research/reasoning-bank) release (ICLR 2026) and keeps its git history and Apache-2.0 license.
 
-We introduce ReasoningBank, a memory mechanism for agents that learns from both 
-successful and failed trajectories, with reasoning stored as memory content.
+## The idea
 
-<p align="center">
-    <img src="assets/method.png" width="100%" alt="intro_case">
-</p>
+ReasoningBank's memory is subjective. After every attempt the agent's own LLM judge decides whether the task succeeded, and the extractor writes a *success insight* or a *failure reflection* accordingly. When we ran the public code with a different backbone (DeepSeek-Flash) on WebArena, memory made the agent worse. The judge never sees the page after the final action, so on Reddit 61 of 64 real successes were stored as failure reflections, and invented causes spread to later tasks.
 
-Building upon this memory formulation, we propose memory-aware test-time scaling,
-which leverages the bidirectional synergy between memory and test-time scaling,
-establishing experience-driven memory as another scaling dimension for agent
-systems.
+We tried two fixes.
 
+| Method | What memory stores | Judge | Read path |
+|---|---|---|---|
+| ReasoningBank | success insights and failure reflections | LLM judge, sees the trajectory without its final page | top-1 by query embedding, once per task |
+| **RB-V** (v1) | success notes with the executed procedure, and certified failure lessons only | LLM judge that sees the final page | selector picks one of the top 5, or NONE |
+| **RB-V2** (v2) | interface facts (trap, requirement, control), each checked against the step log | none | facts for the current page, at every step, no LLM call |
 
-## 📂 Code Setup
-We release code for `SWE-Bench` (software engineering) and `WebArena` (web-browsing),
-as in corresponding directories.
+RB-V shows that verified verdicts help only where success can be read off the page. RB-V2 removes verdicts from memory and stores what the website did instead.
 
-Before we start, please install required packages by running `pip install -r requirements.txt`.
+<p align="center"><img src="assets/rbv2_method.png" width="100%" alt="RB-V2"></p>
 
-### 0. LLM Configuration
-Currently we support three model families: 
-- **GPT**: To use GPT models (`gpt-3.5-turbo`, `gpt-4`, `gpt-4o`), you need to set your OpenAI API key as an environment variable:
-  ```bash
-  export OPENAI_API_KEY="your-openai-api-key"
-  ```
+## Repository layout
 
-- **Gemini & Claude**: To use Gemini models (`gemini-2.5-flash`, `gemini-2.5-pro`) or Claude (`claude-3-7-sonnet@20250219`) on Vertex AI, you need to configure Google Cloud authentication.
-  1.  Install the Google Cloud CLI and log in to set up Application Default Credentials (ADC):
-      ```bash
-      gcloud auth application-default login
-      ```
-  2.  Set your project and location as environment variables, as they are required by clients like the one for Claude on Vertex AI:
-      ```bash
-      export GOOGLE_CLOUD_PROJECT="your-project-id"
-      export GOOGLE_CLOUD_LOCATION="your-region"
-      export GOOGLE_GENAI_USE_VERTEXAI="True"
-      ```
+| Path | Contents |
+|---|---|
+| [`methods/rbv/`](methods/rbv/) | RB-V memory operations (`rbv_memory.py`) and the patch that wires them into `WebArena/run.py` |
+| [`methods/rbv2/`](methods/rbv2/) | RB-V2 step log, fact extraction, evidence check, masking and page-matched display (`rbv2.py`), with the frozen prompts (`PROMPTS.md`) |
+| [`docs/METHOD_RBV.md`](docs/METHOD_RBV.md), [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md) | Method descriptions |
+| [`WebArena/`](WebArena/) | ReasoningBank's WebArena pipeline with our changes for the reproduction: DeepSeek-Flash and embedding clients, request and usage logging, retry handling and protocol checks |
+| [`third_party/webarena/`](third_party/webarena/) | The vendored WebArena harness from the upstream release, with our evaluator fixes |
+| `SWE-Bench/`, `main.py` | Unchanged from the upstream release |
 
+Experiment logs, trajectories, run evidence and host-specific orchestration scripts are not included.
 
-### 1. WebArena
-#### Docker Configuration
-Make sure to correctly install `browsergym` following the [official documentation](https://github.com/ServiceNow/BrowserGym).
+## Setup
 
-The next step is to download and config docker environment for WebArena. Please refer to [this tutorial](https://github.com/gasse/webarena-setup/tree/main/webarena),
-executing the scripts follow the numerical order of file names. Before executing,
-make sure to config the address of each website in corresponding scripts as
-instructed correspondingly.
-
-#### Directory Structure
-
-* `WebArena/agents/`: implementation for web agents integrating with browsergym
-* `WebArena/autoeval/`: llm-as-a-judge for obtaining correctness signal for trajectories
-* `WebArena/config_files/`: data processing for webarena tasks
-* `WebArena/prompt/`: instructions used across the implementation
-
-#### Data preprocessing
-
-Download raw test files from [here](https://github.com/web-arena-x/webarena/blob/main/config_files/test.raw.json) and put it to `config_files`. The repo also vendors a patched copy at `third_party/webarena/test.raw.json` with shopping-split annotation corrections; use either one.
-
-Run `generate_config_files.py` to process raw test data to config files as input.
-
-#### Use the vendored `webarena` tree
-
-The repo ships a patched `webarena/` harness at `third_party/webarena/` (corrected shopping annotations, wishlist eval fix, `fill('','')` guard, `retry_with_force=True` clicks) to make environment and corresponding evaluation more robust and stable. Prepend it to `PYTHONPATH` so it shadows the pip-installed `browsergym.webarena`:
+Follow the upstream instructions for BrowserGym, the WebArena Docker sites and the task configs; they are kept in this repository's history (`git show ed80611:README.md`). Then set:
 
 ```bash
-export PYTHONPATH="$(pwd)/third_party:$PYTHONPATH"
+export DEEPSEEK_API_KEY=...            # actor, judge, selector and fact extractor
+export RB_EMBEDDING_API=...            # embedding backend for ReasoningBank and RB-V retrieval (see WebArena/utils/embedding_client.py)
+export PYTHONPATH="$(pwd)/third_party:$(pwd)/WebArena:$PYTHONPATH"
 ```
 
-`webarena` is a namespace package, so no code edits are required — every `webarena.*` submodule resolves to the vendored copy.
+Both methods are libraries. In our runs, an episode harness that is not included here called their write path after each episode and their read path before (RB-V) or during (RB-V2) the next one. `methods/rbv/rbv-integration.patch` adds `rbv_memory.py` to `WebArena/` and turns off ReasoningBank's own retrieval in `run.py` when `RB_ARM=RB-V`, so that the note chosen by RB-V's selector is the only memory in the prompt. The RB-V2 entry points are listed in [`docs/METHOD_RBV2.md`](docs/METHOD_RBV2.md#using-the-module).
 
+## Acknowledgements and license
 
-#### Run the code
+This work builds on ReasoningBank by Ouyang et al. (Google Research), released under the Apache License 2.0 (see [`LICENSE`](LICENSE)). The upstream commits are preserved; our changes are in the commits that follow `ed80611`. WebArena and BrowserGym are used through their public releases.
 
-Run directly with ReasoningBank: `bash run.sh`, config `model`, `output_dir`, and
-`website`, and `memory_mode` accordingly.
+```bibtex
+@misc{zhang2026factsoververdicts,
+  title  = {Facts over Verdicts: Rethinking Experience Memory for LLM Agents},
+  author = {Zhang, Zhizhe},
+  year   = {2026},
+  note   = {Final report, Data Mining (independent study), New York University}
+}
 
-To run with scaling setting, please refer to
-`pipeline_scaling.py` and `induce_scaling.py`.
-
-### 2. SWE-Bench
-We built upon [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent). First, install it from source by `pip install -e .` under the directory of `./third_party` This will install the dependencies as specified in `pyproject.toml`.
-
-The script `SWE-Bench/run.sh` provides direct running command, which will generate
-result files in the output directory. Before running, make sure the
-configuration for VertexAI is properly configured as instructed in `run.sh`.
-
-For evaluation, please refer to `sb-cli` command in the [official documentation](https://mini-swe-agent.com/latest/usage/swebench/). 
-
-## Acknowledgement
-We adopt code from the following code repositories. We sincerely appreciate these
-great work/codebases:
-
-- [Agent-workflow-memory](https://github.com/zorazrw/agent-workflow-memory)
-- [webarena](https://github.com/web-arena-x/webarena)
-- [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent)
-
-## 📚 Citation
-If you find this work useful, please kindly cite our paper:
-```
-@inproceedings{
-  ouyang2026reasoningbank,
-  title={ReasoningBank: Scaling Agent Self-Evolving with Reasoning Memory},
-  author={Siru Ouyang and Jun Yan and I-Hung Hsu and Yanfei Chen and Ke Jiang and Zifeng Wang and Rujun Han and Long Le and Samira Daruki and Xiangru Tang and Vishy Tirumalashetty and George Lee and Mahsan Rofouei and Hangfei Lin and Jiawei Han and Chen-Yu Lee and Tomas Pfister},
-  booktitle={The Fourteenth International Conference on Learning Representations},
-  year={2026},
-  url={https://openreview.net/forum?id=jL7fwchScm}
+@inproceedings{ouyang2026reasoningbank,
+  title     = {ReasoningBank: Scaling Agent Self-Evolving with Reasoning Memory},
+  author    = {Ouyang, Siru and others},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2026}
 }
 ```
-
-## Disclaimer
-
-This is not an officially supported Google product. This project is not
-eligible for the [Google Open Source Software Vulnerability Rewards
-Program](https://bughunters.google.com/open-source-security).
-
-This project is intended for demonstration purposes only. It is not intended for use in a production environment.

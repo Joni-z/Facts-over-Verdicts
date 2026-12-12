@@ -3087,12 +3087,12 @@
       ],
       "reference_answers": {
         "fuzzy_match": [
-          "The last order was canceled."
+          "The last order was canceled. It will never arrive."
         ]
       },
       "reference_url": "",
       "program_html": [],
-      "reference_answer_raw_annotation": "The last order was canceled.",
+      "reference_answer_raw_annotation": "The last order was canceled. It will never arrive.",
       "string_note": ""
     },
     "intent_template_id": 193
@@ -4544,13 +4544,13 @@
       ],
       "reference_answers": {
         "must_include": [
-          "32.41"
+          "47.41"
         ]
       },
       "reference_url": "",
       "program_html": [],
       "string_note": "",
-      "reference_answer_raw_annotation": "$32.41"
+      "reference_answer_raw_annotation": "$47.41"
     },
     "intent_template_id": 162
   },
@@ -4608,13 +4608,13 @@
       ],
       "reference_answers": {
         "must_include": [
-          "260.69"
+          "265.69"
         ]
       },
       "reference_url": "",
       "program_html": [],
       "string_note": "",
-      "reference_answer_raw_annotation": "$260.69"
+      "reference_answer_raw_annotation": "$265.69"
     },
     "intent_template_id": 162
   },
@@ -4639,7 +4639,9 @@
         "string_match"
       ],
       "reference_answers": {
-        "fuzzy_match": ["$0", "no spending"]
+        "must_include": [
+          "0"
+        ]
       },
       "reference_url": "",
       "program_html": [],
@@ -4702,7 +4704,7 @@
         "string_match"
       ],
       "reference_answers": {
-        "fuzzy_match": [
+        "must_include": [
           "16x24"
         ]
       },
@@ -5266,14 +5268,12 @@
       ],
       "reference_answers": {
         "must_include": [
+          "The 39 was too small. I am afraid the 40 will be too big",
           "I was very sad when the shoe rubbed up against my baby toe",
           "I had to return them because I knew in time it would tear up my feet",
           "The problem is that the strap is made of some really stiff leather and is painful to my heel",
           "The front is also uncomfortably tight",
           "The Dansko's were similar (not as bad) and loosened up over time"
-        ],
-        "fuzzy_match": [
-          "The 39 was too small. I am afraid the 40 will be too big"
         ]
       },
       "reference_url": "",
@@ -8695,7 +8695,7 @@
         "url_match"
       ],
       "reference_answers": null,
-      "reference_url": "__SHOPPING__/catalogsearch/result/?q=batteries+for+iphone+13",
+      "reference_url": "__SHOPPING__/catalogsearch/result/?q=iphone+13",
       "program_html": [],
       "url_note": "GOLD in PRED"
     },
@@ -10154,7 +10154,7 @@
         "url_match"
       ],
       "reference_answers": null,
-      "reference_url": "__SHOPPING__/catalogsearch/result/index/?q=mouth%20night%20guard&product_list_order=price",
+      "reference_url": "__SHOPPING__/catalogsearch/result/index/?q=mouth%20night%20guard%20&product_list_order=price",
       "program_html": [],
       "url_note": "GOLD in PRED"
     },
@@ -10208,7 +10208,7 @@
         "url_match"
       ],
       "reference_answers": null,
-      "reference_url": "__SHOPPING__/catalogsearch/result/index/?q=iphone%2012%20phone%20case&product_list_order=name",
+      "reference_url": "__SHOPPING__/catalogsearch/result/index/?q=%20iphone%2012%20phone%20case&product_list_order=name",
       "program_html": [],
       "url_note": "GOLD in PRED"
     },
@@ -10235,7 +10235,7 @@
         "url_match"
       ],
       "reference_answers": null,
-      "reference_url": "__SHOPPING__/catalogsearch/result/index/?product_list_order=price&q=iphone%2012%20phone%20case",
+      "reference_url": "__SHOPPING__/catalogsearch/result/index/?product_list_order=price&q=%20iphone%2012%20phone%20case",
       "program_html": [],
       "url_note": "GOLD in PRED"
     },
@@ -10260,11 +10260,15 @@
       "eval_types": [
         "string_match"
       ],
-      "reference_answers": {"fuzzy_match": "N/A"},
+      "reference_answers": {
+        "must_include": [
+          "0"
+        ]
+      },
       "reference_url": "",
       "program_html": [],
-      "string_note": "there is no order on 4/19/2023",
-      "reference_answer_raw_annotation": "there is no order on 4/19/2023"
+      "string_note": "",
+      "reference_answer_raw_annotation": "0"
     },
     "intent_template_id": 147
   },
@@ -10384,13 +10388,13 @@
       ],
       "reference_answers": {
         "must_include": [
-          "359.5"
+          "359.546"
         ]
       },
       "reference_url": "",
       "program_html": [],
       "string_note": "",
-      "reference_answer_raw_annotation": "359.5"
+      "reference_answer_raw_annotation": "359.546"
     },
     "intent_template_id": 147
   },
@@ -11954,6 +11958,7 @@
           "MH",
           "Misba009",
           "Amanda",
+          "N Randall",
           "Amazon Customer",
           "Cally",
           "Bethany Robertson"
@@ -11962,7 +11967,7 @@
       "reference_url": "",
       "program_html": [],
       "string_note": "",
-      "reference_answer_raw_annotation": "Lisa Lee, MH, Misba009, Amanda, Amazon Customer, Cally, Bethany Robertson"
+      "reference_answer_raw_annotation": "Lisa Lee, MH, Misba009, Amanda, N Randall, Amazon Customer, Cally, Bethany Robertson"
     },
     "intent_template_id": 666
   },

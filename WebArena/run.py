@@ -14,7 +14,6 @@
 
 
 import os
-import shutil
 import argparse
 import json
 from pathlib import Path
@@ -31,13 +30,17 @@ for _k in ("SHOPPING", "SHOPPING_ADMIN", "REDDIT", "GITLAB", "WIKIPEDIA", "MAP",
         os.environ[_k] = os.environ[f"WA_{_k}"]
 
 from memory_management import select_memory
-import webarena_patch  # noqa: F401 — applies MemEvol llm_fuzzy_match prompt
+from utils.memory_items import render_memory_items
+from utils.embedding_client import embedding_spec
+from utils.browser_compat import install_navigation_retry
+from utils.browser_actions import execution_profile
 
 from browsergym.experiments import ExpArgs, EnvArgs
 
 from agents.legacy.agent import GenericAgentArgs
 from agents.legacy.dynamic_prompting import Flags
 from agents.legacy.utils.chat_api import ChatModelArgs
+from utils.run_integrity import validate_summary, reject_task_in_bank
 
 
 def str2bool(v):
@@ -65,7 +68,7 @@ def parse_args():
     parser.add_argument(
         "--model_name",
         type=str,
-        default="gemini-2.5-flash",
+        default=os.environ.get("RB_MODEL", "gemini-2.5-flash"),
         help="Model name for the chat model.",
     )
     parser.add_argument(
@@ -150,6 +153,7 @@ def parse_args():
         default="./results",
         help="Path to the directory where the results will be saved.",
     )
+    parser.add_argument("--injection_table", type=Path, help="Replay exact UTF-8 memory from a JSONL table.")
 
     return parser.parse_args()
 
@@ -157,20 +161,38 @@ def parse_args():
 def main():
 
     args = parse_args()
+    install_navigation_retry()
+    dest = Path(args.results_path) / args.task_name
+    if dest.exists():
+        raise FileExistsError(f"Refusing to overwrite existing trajectory: {dest}")
+    retrieval_info = {"enabled": bool(args.memory_path), "selected_task_ids": [], "injected_memory": ""}
 
-    if args.memory_path:
+    if args.injection_table is not None:
+        if args.memory_path is not None:
+            raise ValueError("Replay owns a private actor memory file; omit --memory_path")
+        from utils.injection_replay import load_table, replay_info
+        table, fingerprint = load_table(args.injection_table)
+        retrieval_info = replay_info(table, fingerprint, args.task_name)
+        # Use the same actor flags/prompt reader as retrieval, with one file per episode.
+        private = dest.parent / ".replay" / args.task_name
+        private.mkdir(parents=True, exist_ok=False)
+        memory_file = private / "shopping.txt"
+        memory_file.write_bytes(retrieval_info["injected_memory"].encode("utf-8"))
+        args.memory_path = str(memory_file.resolve())
+    elif args.memory_path:
         ensure_file(args.memory_path)
 
         # Agent with memory retrieval
 
-        website = args.memory_path.split("/")[-1].split(".")[0]
-        mem_partial_path = args.memory_path.split("/")[0]
+        website = os.path.basename(args.memory_path).split(".")[0]
+        mem_partial_path = os.path.dirname(args.memory_path) or "."
 
-        if not os.path.exists(f"./{mem_partial_path}/{website}.jsonl"):
-            open(f"./{mem_partial_path}/{website}.jsonl", "w").close()
+        if not os.path.exists(f"{mem_partial_path}/{website}.jsonl"):
+            open(f"{mem_partial_path}/{website}.jsonl", "w").close()
 
-        with open(f"./{mem_partial_path}/{website}.jsonl", "r") as f:
+        with open(f"{mem_partial_path}/{website}.jsonl", "r") as f:
             reasoning_bank = [json.loads(line) for line in f.readlines()]
+        reject_task_in_bank(f"{mem_partial_path}/{website}.jsonl", args.task_name.split(".")[-1])
 
         cur_query = json.load(open(f"./config_files/{args.task_name.split('.')[-1]}.json"))["intent"]
 
@@ -178,8 +200,8 @@ def main():
                             reasoning_bank=reasoning_bank,
                             cur_query=cur_query,
                             task_id=args.task_name.split('.')[-1],
-                            cache_path=f"./{mem_partial_path}/{website}_embeddings.jsonl",
-                            prefer_model="gemini")
+                            cache_path=f"{mem_partial_path}/{website}_embeddings.jsonl",
+                            prefer_model=os.environ.get("RB_EMBEDDING_PROVIDER", "gemini"))
 
         if not res:
             with open(args.memory_path, "w") as f:
@@ -190,7 +212,14 @@ def main():
                 for i in item["memory_items"]:
                     mem_items.append(i)
             with open(args.memory_path, "w") as f:
-                f.write("\n\n".join(mem_items) + "\n")
+                # A.2: inject title and content, while retaining descriptions in storage.
+                if all(isinstance(item, dict) for item in mem_items):
+                    f.write(render_memory_items(mem_items) + "\n")
+                else:  # Other upstream baselines store workflow/trajectory text.
+                    f.write("\n\n".join(mem_items) + "\n")
+        retrieval_info.update(embedding=embedding_spec(),
+                              selected_task_ids=[item["task_id"] for item in res] if res else [],
+                              injected_memory=Path(args.memory_path).read_text())
 
     env_args = EnvArgs(
         task_name=args.task_name,
@@ -237,11 +266,13 @@ def main():
     )
 
     exp_args.prepare(Path(args.results_path))
+    (exp_args.exp_dir / "action_execution.json").write_text(json.dumps(execution_profile(), indent=2))
+    (exp_args.exp_dir / "retrieval_info.json").write_text(json.dumps(retrieval_info, indent=2))
     exp_args.run()
 
-    dest = f"{args.results_path}/{args.task_name}"
-    if os.path.exists(dest):
-        shutil.rmtree(dest)
+    # Preserve failed runs for inspection. BrowserGym catches exceptions, so a
+    # zero process exit by itself does not establish a usable trajectory.
+    validate_summary(exp_args.exp_dir)
     os.rename(exp_args.exp_dir, dest)
 
 

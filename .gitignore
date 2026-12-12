@@ -7,3 +7,13 @@ logs*/
 memories_reasoningbank/
 *.log
 gt_eval.jsonl
+
+# Local experiment outputs and credentials (never committed)
+runs/
+results/
+logs/
+*.log
+.env
+secrets.env
+deploy/
+WebArena/config_files/*.json

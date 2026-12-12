@@ -16,6 +16,7 @@
 import os
 import json
 from autoeval.prompts import *
+from utils.evaluation_log import write_event, current_model_call
 
 
 class Evaluator:
@@ -70,31 +71,19 @@ class Evaluator:
     def eval_text(self, info, client):
         response = info["response"] if info["response"] else "None"
         lm_client = self.lm_clients[client]
-        # Build history from think/action pairs
-        action_history = ""
-        thinks = info.get("thinks", [])
-        actions = info.get("actions", [])
-        for idx, act in enumerate(actions):
-            think = thinks[idx] if idx < len(thinks) else ""
-            if think:
-                action_history += f"{idx+1}: <think>{think}</think>\n   <action>{act}</action>\n"
-            else:
-                action_history += f"{idx+1}: <action>{act}</action>\n"
-        # Use last 5 captions to avoid false negatives on multi-page tasks
-        captions = info["captions"]
-        last_caps = captions[-5:] if len(captions) >= 5 else captions
-        combined_cap = "\n\n---\n\n".join(
-            f"[Page state {i+1}/{len(last_caps)}]\n{c}"
-            for i, c in enumerate(last_caps)
-        )
+        # Figure 10 and the initial release: action history + final page only.
+        action_history = "".join(f"{idx+1}: {act}\n" for idx, act in enumerate(info["actions"]))
         prompt, sys_msg = build_text_eval_prompt(
-            combined_cap, info["intent"], response, action_history
+            info["captions"][-1], info["intent"], response, action_history
         )
-        msg_str, _ = lm_client.one_step_chat(prompt, system_msg=sys_msg)
+        msg_str, _ = lm_client.one_step_chat(prompt, system_msg=sys_msg, temperature=0.0)
         msg_dict = {
             "thoughts": extract_content(msg_str, "Thoughts:"),
             "status": extract_content(msg_str, "Status:").replace('"', ""),
         }
+        write_event("self_judge_parsed", call_id=current_model_call(),
+                    messages=[{"role": "system", "content": sys_msg}, {"role": "user", "content": prompt}],
+                    raw_reply=msg_str, parsed=msg_dict)
         return msg_dict, msg_str, prompt
 
     def eval_vision(self, info, client):

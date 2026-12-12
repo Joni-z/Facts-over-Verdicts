@@ -20,6 +20,8 @@ import pickle
 import json
 import argparse
 import traceback
+import ast
+from utils.run_integrity import validate_summary, parse_self_judgment
 from autoeval.evaluator import Evaluator
 from autoeval.clients import CLIENT_DICT
 
@@ -32,7 +34,7 @@ def _extract_think_from_output(ai: dict) -> str:
     # Model may put reasoning outside <think> tags — extract text before <action>
     msgs = ai.get("chat_messages", [])
     if len(msgs) >= 3:
-        output = str(msgs[2])
+        output = str(msgs[-1])
         action_idx = output.find("<action>")
         if action_idx > 0:
             raw = output[:action_idx].strip()
@@ -55,24 +57,80 @@ def extract_think_and_action(folder: str) -> tuple[list[str], list[str], list[st
         try:
             with gzip.open(os.path.join(folder, f), 'rb') as fh:
                 data = pickle.load(fh)
-            ai = data.agent_info
+            ai = data.agent_info or {}
             think = _extract_think_from_output(ai)
+            # Terminal steps have no next action but contain the resulting
+            # page state. The self-judge must see that state too.
+            obs = data.obs
+            axtree = obs.get("axtree_txt", "") if isinstance(obs, dict) else ""
+            obs_list.append(axtree or think)
             action = ai.get("action", "")
             if not action:  # skip empty action steps
                 continue
             think_list.append(think)
             action_list.append(action)
-            # Extract actual page content from observation for autoeval
-            obs = data.obs
-            axtree = obs.get("axtree_txt", "") if isinstance(obs, dict) else ""
-            obs_list.append(axtree)
-        except Exception:
-            continue
+        except Exception as error:
+            raise RuntimeError(f"Cannot read trajectory step {f}") from error
     return think_list, action_list, obs_list
 
 def extract_response(action):
-    s, e = action.index("(")+1, action.index(")")
-    return action[s: e]
+    # String slicing at the first ')' corrupts answers containing parentheses
+    # and batches such as click(...); send_msg_to_user(...).
+    for node in reversed(ast.parse(action).body):
+        call = node.value if isinstance(node, ast.Expr) else None
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "send_msg_to_user":
+            value = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "text"), None)
+            response = ast.literal_eval(value)
+            if not isinstance(response, str):
+                raise ValueError("Final response must be a string")
+            return response
+    return ""
+
+
+def extract_task_response(folder, action):
+    """Keep normal parsing; on syntax errors use only a proven delivered message.
+
+    BrowserGym can execute high-level calls embedded in prose. Never infer a
+    response from that prose: require the saved terminal observation to prove
+    that this exact action succeeded and appended exactly one assistant message.
+    """
+    try:
+        return extract_response(action)
+    except SyntaxError:
+        pass
+    from pathlib import Path
+    import hashlib
+    from utils.evaluation_log import write_event
+    directory = Path(folder)
+    files = sorted(directory.glob("step_*.pkl.gz"),
+                   key=lambda p: int(p.name.split("_")[1].split(".")[0]))
+    if len(files) < 2:
+        raise RuntimeError("Cannot recover response without saved before/after states")
+    states = []
+    for path in files[-2:]:
+        with gzip.open(path, "rb") as stream:
+            states.append(pickle.load(stream))
+    before, final = states
+    if not (final.terminated or final.truncated):
+        raise RuntimeError("Response recovery requires a terminal trajectory")
+    if not isinstance(before.obs, dict) or not isinstance(final.obs, dict):
+        raise RuntimeError("Response recovery requires saved observations")
+    if final.obs.get("last_action") != action or final.obs.get("last_action_error") != "":
+        raise RuntimeError("Cannot recover response from an unconfirmed or failed action")
+    previous = list(before.obs.get("chat_messages", ()))
+    messages = list(final.obs.get("chat_messages", ()))
+    if not previous or messages[:len(previous)] != previous or len(messages) != len(previous) + 1:
+        raise RuntimeError("Ambiguous saved response history")
+    message = messages[-1]
+    if message.get("role") != "assistant" or not isinstance(message.get("message"), str):
+        raise RuntimeError("No unique delivered assistant response")
+    response = message["message"]
+    write_event("response_extraction_recovered", source="saved_terminal_chat", raw_action=action,
+                delivered_response=response,
+                observation_files=[{"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+                                   for path in files[-2:]],
+                new_actor_calls=0, benchmark_score_changed=False)
+    return response
 
 
 def process_sample(
@@ -83,9 +141,7 @@ def process_sample(
     evaluator = Evaluator(clients, log_save_path=log_save_path + "/trajs")
     try:
         out, _ = evaluator(traj_info, model, eval_version)
-        eval_result = None
-        if out["status"].lower() == "success": eval_result = True
-        else: eval_result = False
+        eval_result = parse_self_judgment(out["status"])
         return [{
                 "idx": idx,
                 "gt": traj_info["eval"],
@@ -94,18 +150,12 @@ def process_sample(
                 "uid": traj_info["traj_name"],
         }]
     except Exception as e:
-        print(f"Error on {idx}, {e}")
-        print(traceback.format_exc())
-        return [{
-            "idx": idx,
-            "gt": traj_info["eval"],
-            "rm": None,
-            "thoughts": None,
-            "uid": traj_info["traj_name"],
-        }]
+        # Never turn a failed API/parser call into a negative training signal.
+        raise RuntimeError(f"Self-judge failed for task {idx}: {type(e).__name__}") from None
 
 
 def main():
+    validate_summary(args.result_dir)
     # load task config
     task_id = args.result_dir.split('/')[-1].split(".")[1]
     config_path = os.path.join("config_files", f"{task_id}.json")
@@ -115,7 +165,7 @@ def main():
     think_list, action_list, obs_list = extract_think_and_action(args.result_dir)
     actions = [act for act in action_list]
     if action_list and "send_msg_to_user" in action_list[-1]:
-        response = extract_response(action_list[-1])
+        response = extract_task_response(args.result_dir, action_list[-1])
     else:
         response = ""
 
@@ -132,10 +182,8 @@ def main():
     # Use actual page content (axtree_txt) as captions for autoeval.
     # The agent's think text is often empty, leaving the evaluator blind.
     # The axtree gives the evaluator real webpage content to verify answers against.
-    # Truncate to avoid exceeding token limits.
-    MAX_OBS_CHARS = 40000
-    captions_for_eval = [obs[:MAX_OBS_CHARS] if obs else think
-                         for obs, think in zip(obs_list, think_list)]
+    # Figure 10 requires the final state; do not silently cut off its evidence.
+    captions_for_eval = obs_list
 
     traj_info = {
         "intent": config["intent"],
@@ -152,9 +200,7 @@ def main():
     # evaluate trajectory
     log_save_path = os.path.join(args.log_dir, args.result_dir.split('/')[-1])
     print("Log Save Path:", log_save_path)
-    if not os.path.exists(log_save_path):
-        os.makedirs(log_save_path)
-        os.makedirs(log_save_path + "/trajs")
+    os.makedirs(log_save_path + "/trajs", exist_ok=True)
     eval_info = process_sample(
         idx=config["task_id"], traj_info=traj_info,
         log_save_path=log_save_path,
@@ -170,7 +216,7 @@ if __name__ == "__main__":
                         help="Path to the result directory, e.g., 'webarena.0'.")
     # autoeval
     parser.add_argument("--model", type=str, default="gemini-2.5-flash",
-                        choices=['gemini-2.5-flash', 'claude-3-7-sonnet@20250219', 'gemini-2.5-pro', "google/gemma-3-12b-it"])
+                        choices=['deepseek-flash', 'gemini-2.5-flash', 'claude-3-7-sonnet@20250219', 'gemini-2.5-pro', "google/gemma-3-12b-it"])
     parser.add_argument("--prompt", type=str, default="text",
                         choices=["text", "vision"])
     parser.add_argument("--log_dir", type=str, default=None,

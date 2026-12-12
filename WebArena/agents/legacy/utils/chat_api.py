@@ -90,7 +90,10 @@ class ChatModelArgs:
             raise ValueError("model_url cannot be specified when hf_hosted is True")
 
     def make_chat_model(self):
-        if self.model_name.startswith("openai"):
+        if self.model_name.startswith("deepseek"):
+            return ChatDeepSeek(model_name=self.model_name, max_tokens=self.max_new_tokens,
+                                temperature=self.temperature)
+        elif self.model_name.startswith("openai"):
             _, model_name = self.model_name.split("/")
             return ChatOpenAI(
                 model_name=model_name,
@@ -141,6 +144,25 @@ class ChatModelArgs:
             "4o",
         ]
         return any(pattern in self.model_name for pattern in name_patterns_with_vision)
+
+class ChatDeepSeek(SimpleChatModel):
+    _client: Any = PrivateAttr()
+    _temperature: float = PrivateAttr()
+
+    def __init__(self, model_name: str, max_tokens: int | None = None, temperature: float = 0.7):
+        super().__init__()
+        from utils.deepseek_client import DeepSeekClient
+        self._client = DeepSeekClient(model_name=model_name, role="actor", max_tokens=max_tokens)
+        self._temperature = temperature
+
+    def _call(self, messages: List[BaseMessage], stop=None, run_manager=None, **kwargs: Any) -> str:
+        text, _ = self._client.chat(_convert_messages_to_dict(messages), temperature=self._temperature)
+        return text
+
+    @property
+    def _llm_type(self) -> str:
+        return "deepseek"
+
 
 class ChatClaude(SimpleChatModel):
     """

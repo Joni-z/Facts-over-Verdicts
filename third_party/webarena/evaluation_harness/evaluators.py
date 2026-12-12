@@ -9,8 +9,14 @@ import time
 import urllib
 from pathlib import Path
 from typing import Any, Tuple, Union
+from utils.evaluation_log import write_event, record_html, logged_validation
 
 _eval_logger = logging.getLogger("webarena.eval_log")
+
+
+def _emit_evaluation(record: dict) -> None:
+    _eval_logger.info(json.dumps(record))
+    write_event("grader_component", record=record)
 
 from beartype import beartype
 from nltk.tokenize import word_tokenize  # type: ignore
@@ -148,18 +154,11 @@ class StringEvaluator(Evaluator):
                 case "must_include":
                     assert isinstance(value, list)
                     for must_value in value:
-                        or_values = must_value.split(" |OR| ")
-                        if len(or_values) > 1:
-                            s = max(
-                                self.must_include(ref=v, pred=pred, tokenize=False)
-                                for v in or_values
-                            )
-                        else:
-                            s = self.must_include(
-                                ref=must_value,
-                                pred=pred,
-                                tokenize=(len(value) == 1),
-                            )
+                        s = self.must_include(
+                            ref=must_value,
+                            pred=pred,
+                            tokenize=(len(value) == 1),
+                        )
                         _details.append({"type": "must_include", "ref": must_value, "pred": pred, "score": s})
                         score *= s
                 case "fuzzy_match":
@@ -185,7 +184,7 @@ class StringEvaluator(Evaluator):
                             _details.append({"type": "fuzzy_match", "ref": reference, "pred": pred, "intent": intent, "score": s})
                             score *= s
 
-        _eval_logger.info(json.dumps({
+        _emit_evaluation({
             "evaluator": "string_match",
             "intent": configs.get("intent", ""),
             "pred_raw": last_action["answer"],
@@ -193,7 +192,7 @@ class StringEvaluator(Evaluator):
             "reference_answers": configs["eval"]["reference_answers"],
             "details": _details,
             "score": score,
-        }))
+        })
         return score
 
 
@@ -265,13 +264,13 @@ class URLEvaluator(Evaluator):
         else:
             raise ValueError(f"Unknown matching rule: {matching_rule}")
 
-        _eval_logger.info(json.dumps({
+        _emit_evaluation({
             "evaluator": "url_match",
             "pred_url": pred,
             "ref_urls": ref_urls,
             "matching_rule": matching_rule,
             "score": score,
-        }))
+        })
         return score
 
 
@@ -293,7 +292,7 @@ class HTMLContentEvaluator(Evaluator):
 
         score = 1.0
         _details = []
-        for target in targets:
+        for target_index, target in enumerate(targets):
             target_url: str = target["url"]  # which url to check
             if target_url.startswith("func"):
                 func = target_url.split("func:")[1]
@@ -307,12 +306,6 @@ class HTMLContentEvaluator(Evaluator):
             if target_url != "last":
                 prev_page = page
                 page = page.context.new_page()
-                # For paginated wishlist pages, set per-page to the max accepted
-                # value (50). The wishlist limiter only accepts 10/20/50; other
-                # values (incl. product_list_limit) are silently ignored.
-                if "/wishlist/" in target_url:
-                    separator = "&" if "?" in target_url else "?"
-                    target_url = target_url + separator + "limit=50"
                 page.goto(target_url)
                 time.sleep(3)  # TODO [shuyanzh]: fix this hard-coded sleep
 
@@ -344,7 +337,10 @@ class HTMLContentEvaluator(Evaluator):
             else:
                 raise ValueError(f"Unknown locator: {locator}")
 
+            raw_selected_element = selected_element
             selected_element = html.unescape(selected_element)
+            record_html(raw_selected_element, selected_element, target_index=target_index,
+                        target=target, resolved_target_url=target_url, page_url=page.url)
 
             if "exact_match" in target["required_contents"]:
                 required_contents = target["required_contents"]["exact_match"]
@@ -386,13 +382,13 @@ class HTMLContentEvaluator(Evaluator):
                 page = prev_page
                 prev_page = None
 
-        _eval_logger.info(json.dumps({
+        _emit_evaluation({
             "evaluator": "program_html",
             "page_url": page.url,
             "n_targets": len(targets),
             "details": _details,
             "score": score,
-        }))
+        })
         return score
 
 
@@ -401,6 +397,7 @@ class EvaluatorComb:
         self.evaluators = evaluators
 
     @beartype
+    @logged_validation
     def __call__(
         self,
         trajectory: Trajectory,
@@ -419,22 +416,22 @@ class EvaluatorComb:
             cur_score = evaluator(trajectory, config_file, page, client)
             score *= cur_score
 
-        _eval_logger.info(json.dumps({
-            "event": "final_score",
+        _emit_evaluation({
+            "event": "validation_score",
             "task_id": _task_id,
             "intent": _intent,
             "eval_types": _cfg.get("eval", {}).get("eval_types", []),
             "score": score,
-        }))
+        })
         return score
 
 
 def _setup_eval_logger():
-    """Set up eval logger to write to gt_eval.jsonl in cwd."""
+    """Log per-step validation events separately from final task summaries."""
     import os
     if not _eval_logger.handlers:
         _eval_logger.setLevel(logging.INFO)
-        log_path = os.path.join(os.getcwd(), "gt_eval.jsonl")
+        log_path = os.environ.get("RB_GT_EVAL_LOG", os.path.join(os.getcwd(), "gt_eval.jsonl"))
         fh = logging.FileHandler(log_path, mode="a")
         fh.setFormatter(logging.Formatter("%(message)s"))
         _eval_logger.addHandler(fh)

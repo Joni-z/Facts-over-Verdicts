@@ -28,7 +28,7 @@ from typing import Literal
 from warnings import warn
 
 from browsergym.core.action.base import AbstractActionSet
-from browsergym.core.action.highlevel import HighLevelActionSet
+from utils.browser_actions import ShoppingActionSet as HighLevelActionSet
 from browsergym.core.action.python import PythonActionSet
 
 from .utils.llm_utils import ParseError

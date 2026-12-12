@@ -1,5 +1,7 @@
 """Implements helper functions to assist evaluation cases where other evaluators are not suitable."""
 import json
+import os
+import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -26,7 +28,54 @@ except ImportError:
 
 from google import genai
 from google.genai.types import HttpOptions, GenerateContentConfig
-client = genai.Client(http_options=HttpOptions(api_version="v1"))
+from utils.evaluation_log import write_event, current_model_call
+
+def _judge_text(messages: list[dict[str, str]]) -> str:
+    model = os.environ.get("RB_BENCHMARK_JUDGE_MODEL", "gemini-2.5-pro")
+    if model == "deepseek-flash":
+        from utils.deepseek_client import DeepSeekClient
+        response, _ = DeepSeekClient(model_name=model, role="benchmark_fuzzy_judge", max_tokens=768).chat(messages, temperature=0.0)
+        return response.lower()
+    client = genai.Client(http_options=HttpOptions(api_version="v1"))
+    return client.models.generate_content(
+        model=model, contents=messages[-1]["content"],
+        config=GenerateContentConfig(temperature=0, max_output_tokens=768,
+                                     system_instruction=messages[0]["content"]),
+    ).text.lower()
+
+
+def _parse_judge_label(response: str, labels: set[str]) -> str:
+    """Accept only an explicit concluding label, never a substring in prose."""
+    lines = [line.strip() for line in response.splitlines() if line.strip()]
+    label = lines[-1].strip(' \t.*`"\'').lower() if lines else ""
+    # Preserve an explicit verdict expressed with a heading/Markdown, e.g.
+    # 'Judgement: **correct**'. Never infer a label from arbitrary prose.
+    heading = re.fullmatch(r"(?:final\s+)?(?:judgement|judgment|verdict|conclusion|answer|label|result)\s*:\s*(.+)", label)
+    if heading:
+        label = heading.group(1).strip(' \t.*`"\'')
+    if label not in labels and lines:
+        # Some judges put the explicit verdict in a final grammatical clause,
+        # e.g. 'because ..., the answer is **partially correct**.'. Require
+        # the complete bold label at the end; do not search arbitrary prose.
+        final = lines[-1].lower()
+        conditional = re.search(r"\b(?:if|unless|assuming|suppose|hypothetically)\b", final)
+        choices = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
+        verdict = None if conditional else re.search(
+            r"(?:^|,\s+)(?:the\s+)?(?:answer|response)\s+is\s+\*\*("
+            + choices + r")\*\*[.!]?\s*$", final,
+        )
+        if verdict:
+            label = verdict.group(1)
+    if label not in labels:
+        # BrowserGym catches AssertionError and converts it to score zero.
+        # Use ValueError so an unavailable/malformed judge is an execution
+        # error, not an apparently legitimate benchmark failure.
+        write_event("benchmark_judge_parse_error", call_id=current_model_call(),
+                    raw_parser_input=response, allowed_labels=sorted(labels))
+        raise ValueError("Benchmark judge omitted a valid concluding label")
+    write_event("benchmark_judge_parsed", call_id=current_model_call(),
+                raw_parser_input=response, allowed_labels=sorted(labels), label=label)
+    return label
 
 
 def shopping_get_auth_token() -> str:
@@ -156,11 +205,10 @@ def llm_fuzzy_match(pred: str, reference: str, question: str) -> float:
     """Check whether the prediction matches the reference with GPT4-turbo"""
     messages: list[dict[str, Any]] = []
     # construct the question to ask
-    message = "Help a teacher to grade the answer of a student given a question. The reference answer below is ONE part of the full expected answer. Your job is to check whether the student's answer CONTAINS this specific piece of information, even if the student also provides additional correct information.\n"
-    message += "If the student's answer contains the reference information (possibly with different phrasing or wording), judge it as correct. Do NOT penalize the student for including extra information beyond the reference.\n"
+    message = "Help a teacher to grade the answer of a student given a question. Keep in mind that the student may use different phrasing or wording to answer the question. The goal is to evaluate whether the answer is semantically equivalent to the reference answer.\n"
     message += f"question: {question}\n"
-    message += f"reference answer (one part): {reference}\n"
-    message += "Important: The string 'N/A' means the task has no meaningful result (e.g., querying orders for a month with no orders). Both 'N/A' and equivalent answers like '0', '$0.00', 'none', or 'no results' should be treated as correct if the reference is 'N/A'.\n"
+    message += f"reference answer: {reference}\n"
+    message += "all the string 'N/A' that you see is a special sequence that means 'not achievable'\n"
     message += f"student answer: {pred}\n"
     message += "Conclude the judgement by correct/incorrect/partially correct."
     messages = [
@@ -168,29 +216,10 @@ def llm_fuzzy_match(pred: str, reference: str, question: str) -> float:
         {"role": "user", "content": message},
     ]
 
-    # response = generate_from_openai_chat_completion(
-    #     model="gpt-4-1106-preview",
-    #     messages=messages,
-    #     temperature=0,
-    #     max_tokens=768,
-    #     top_p=1.0,
-    #     context_length=0,
-    # ).lower()
+    response = _judge_text(messages)
+    label = _parse_judge_label(response, {"correct", "incorrect", "partially correct"})
+    return float(label == "correct")
 
-    response = client.models.generate_content(
-        model="gemini-2.5-pro",
-        contents=message,
-        config=GenerateContentConfig(
-            temperature=0,
-            max_output_tokens=768,
-        )
-    ).text.lower()
-
-    if "partially correct" in response or "incorrect" in response:
-        return 0.0
-    else:
-        assert "correct" in response
-        return 1.0
 
 
 def llm_ua_match(pred: str, reference: str, question: str) -> float:
@@ -213,29 +242,10 @@ def llm_ua_match(pred: str, reference: str, question: str) -> float:
         {"role": "user", "content": message},
     ]
 
-    # response = generate_from_openai_chat_completion(
-    #     model="gpt-4-1106-preview",
-    #     messages=messages,
-    #     temperature=0,
-    #     max_tokens=768,
-    #     top_p=1.0,
-    #     context_length=0,
-    # ).lower()
+    response = _judge_text(messages)
+    label = _parse_judge_label(response, {"same", "different"})
+    return float(label == "same")
 
-    response = client.models.generate_content(
-        model="gemini-2.5-pro",
-        contents=message,
-        config=GenerateContentConfig(
-            temperature=0,
-            max_output_tokens=768,
-        )
-    ).text.lower()
-
-    if "different" in response:
-        return 0.0
-    else:
-        assert "same" in response
-        return 1.0
 
 
 class PseudoPage:

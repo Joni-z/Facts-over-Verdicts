@@ -188,7 +188,11 @@ def truncate_tokens(text, max_tokens=8000, start=0, model_name="gpt-4"):
 
 @cache
 def get_tokenizer(model_name="openai/gpt-4"):
-    if model_name.startswith("openai"):
+    if model_name.startswith("deepseek"):
+        # Approximate context guard only. Actual billing uses API usage.
+        # The harness keeps its126K input limit, below DeepSeek's1M window.
+        return tiktoken.get_encoding("cl100k_base")
+    elif model_name.startswith("openai"):
         return tiktoken.encoding_for_model(model_name.split("/")[-1])
     else:
         return AutoTokenizer.from_pretrained(model_name)

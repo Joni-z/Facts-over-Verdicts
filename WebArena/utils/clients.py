@@ -25,6 +25,7 @@ import time
 import openai
 from openai import OpenAI, ChatCompletion
 from anthropic import AnthropicVertex
+from utils.deepseek_client import DeepSeekClient
 
 
 class GPT_Client:
@@ -157,6 +158,7 @@ class GEMINI_Client:
 
 
 CLIENT_DICT = {
+    "deepseek-flash": partial(DeepSeekClient, role="memory_extraction"),
     "gpt-3.5-turbo": GPT_Client,
     "gpt-4": GPT_Client,
     "gpt-4o": GPT4V_Client,

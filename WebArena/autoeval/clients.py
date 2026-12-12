@@ -28,6 +28,7 @@ from openai import OpenAI, ChatCompletion
 # openai.api_key = os.environ["OPENAI_API_KEY"]
 from openai import OpenAI
 from anthropic import AnthropicVertex
+from utils.deepseek_client import DeepSeekClient
 
 # client = genai.Client(http_options=HttpOptions(api_version="v1"))
 
@@ -163,6 +164,7 @@ class GEMINI_Client:
 
 
 CLIENT_DICT = {
+    "deepseek-flash": partial(DeepSeekClient, role="self_judge"),
     "gpt-3.5-turbo": LM_Client,
     "gpt-4": LM_Client,
     "gpt-4o": GPT4V_Client,
